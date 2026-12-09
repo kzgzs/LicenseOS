@@ -92,6 +92,7 @@ class Settings extends Page implements HasForms
             'affiliate_rate' => SiteSetting::get('affiliate_rate', '10'),
             'affiliate_cookie_days' => SiteSetting::get('affiliate_cookie_days', '30'),
             'affiliate_min_payout' => SiteSetting::get('affiliate_min_payout', '100'),
+            'renew_warning_days' => SiteSetting::get('renew_warning_days', '7'),
             'share_enabled' => SiteSetting::get('share_enabled', '1'),
             'share_default_image' => SiteSetting::get('share_default_image', ''),
             'share_default_description' => SiteSetting::get('share_default_description', ''),
@@ -474,6 +475,13 @@ class Settings extends Page implements HasForms
                                             ->numeric()->minValue(1)->default('100')
                                             ->helperText(__('推广员可提现的最低余额。')),
                                     ]),
+                                Section::make(__('授权保护'))
+                                    ->description(__('注入到客户站点的授权 SDK 行为参数。'))
+                                    ->schema([
+                                        TextInput::make('renew_warning_days')->label(__('续费预警天数'))
+                                            ->numeric()->minValue(1)->maxValue(365)->suffix(__('天'))->default('7')
+                                            ->helperText(__('授权剩余天数小于等于该值时，客户站点显示"即将到期＋立即续费"提示。默认7天。')),
+                                    ]),
                                 Section::make(__('分享设置'))
                                     ->description(__('配置前端社交分享与 SEO 元信息（Open Graph / JSON-LD）。'))
                                     ->schema([
@@ -746,6 +754,7 @@ class Settings extends Page implements HasForms
                 'reviews_enabled',
                 'wechat_login_enabled', 'wechat_open_app_id', 'wechat_open_app_secret',
                 'affiliate_rate', 'affiliate_cookie_days', 'affiliate_min_payout',
+                'renew_warning_days',
                 'share_enabled', 'share_default_image', 'share_default_description',
                 'sms_enabled', 'sms_provider',
                 'sms_tpl_verify_code', 'sms_tpl_verify_code_enabled',
