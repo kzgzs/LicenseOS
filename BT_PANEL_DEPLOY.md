@@ -123,129 +123,56 @@ cd /www/wwwroot/你的站点目录 && COMPOSER_ALLOW_SUPERUSER=1 /www/server/php
 ### 5.3 安装依赖
 
 ```bash
-cd /www/wwwroot/你的站点目录 && COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d opcache.jit=disable composer.phar update --optimize-autoloader --no-dev --no-interaction --no-scripts
+cd /www/wwwroot/你的站点目录 && COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d opcache.jit=disable composer.phar install --optimize-autoloader --no-dev --no-interaction --no-scripts
 ```
 
-> 看到 `Generating optimized autoload files` 表示成功，`vendor/` 目录自动生成
-> 
-> ⚠️ 如果出现 `make() on null` 错误，说明 .env 未配置好（缺 APP_KEY），先完成第四步再重新执行本步
+> 看到 `Generating optimized autoload files` 表示成功，`vendor/` 目录自动生成。
+>
+> ⚠️ 必须用 `install`（按 composer.lock 锁定版本安装），**不要用 `update`**（会擅自升级依赖版本，可能引入不兼容）。
+> ⚠️ 必须带 `--no-scripts`（Laravel 11.44.7 已知 bug，安装脚本会报 `make() on null`）。
+>
+> 常见报错处理：
+> - `make() on null`：.env 未配置好（缺 APP_KEY）→ 先完成第四步再重跑本步。
+> - 内存不足：加大 `-d memory_limit=1024M`。
+> - 下载超时：确认 5.2 国内镜像已配置；多试几次。
 
 ---
 
-## 六、数据库迁移 + 初始化（使用 PHP 脚本，绕过 artisan）
+## 六、数据库结构升级与初始化（仓库自带脚本，不依赖 artisan）
 
-> ⚠️ Laravel 11.44.7 的 artisan 命令存在 `make() on null` 已知问题，以下所有操作均使用 **heredoc PHP 脚本** 替代 artisan
-> 
-> ⚠️ 所有 PHP 脚本必须用 `cat > /tmp/xxx.php << 'PHPEOF'` 方式写入文件再执行，**禁止用 `php -r`**（bash 会吞掉 `$` 和 `!` 符号）
+> 为什么不用 `php artisan migrate`：部分宝塔环境（PHP 8.3 + opcache JIT 等）下 artisan 会报 `make() on null`（详见附录 H）。
+> 仓库 `deploy/` 目录自带脚本，**自动识别站点路径，无需替换任何路径**，内置环境预处理，任何宝塔环境可用。
+>
+> **脚本分工（重要）：**
+>
+> | 脚本 | 用途 | 会不会动账号密码 |
+> | --- | --- | --- |
+> | `deploy/migrate.php` | 结构升级：首次安装 / 版本升级 / 服务器搬家都用它 | **绝不会**，只加新表新字段 |
+> | `deploy/init.php` | 仅全新站点首次安装：结构升级 + 创建默认超管 | 仅当库中没有任何超管时才创建 |
+> | `deploy/assets.php` | 发布后台界面资产（第八章） | 不会 |
+> | `deploy/clear-cache.php` | 清缓存（第八章） | 不会 |
 
-### 6.1 一键迁移 + 初始化
-
-> 将以下整段复制粘贴到宝塔终端，一次完成所有操作：
+### 6.1 首次安装（全新站点才用）
 
 ```bash
-cat > /tmp/deploy_init.php << 'PHPEOF'
-<?php
-require '/www/wwwroot/你的站点目录/vendor/autoload.php';
-$app = require '/www/wwwroot/你的站点目录/bootstrap/app.php';
-$kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
-
-// === 前置步骤：在 bootstrap 之前用 raw PDO 建好 cache 表 ===
-// 否则 AppServiceProvider::boot() 会因读 cache 表报错
-$envFile = '/www/wwwroot/你的站点目录/.env';
-$envLines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-$env = [];
-foreach ($envLines as $line) {
-    if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
-    [$k, $v] = explode('=', $line, 2);
-    $env[trim($k)] = trim($v);
-}
-$pdo = new PDO(
-    "mysql:host={$env['DB_HOST']};port=" . ($env['DB_PORT'] ?? 3306) . ";dbname={$env['DB_DATABASE']}",
-    $env['DB_USERNAME'], $env['DB_PASSWORD'],
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-);
-$pdo->exec('CREATE TABLE IF NOT EXISTS cache (
-    `key` VARCHAR(255) NOT NULL PRIMARY KEY,
-    value MEDIUMTEXT NOT NULL,
-    expiration INT NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-$pdo->exec('CREATE TABLE IF NOT EXISTS cache_locks (
-    `key` VARCHAR(255) NOT NULL PRIMARY KEY,
-    owner VARCHAR(255) NOT NULL,
-    expiration INT NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-echo "0. cache tables pre-created (raw PDO)\n";
-
-// === 前置步骤：确保 storage 目录存在 ===
-// 否则 BladeIconsServiceProvider::boot() 会因 views 缓存路径不存在报错
-$baseDir = '/www/wwwroot/你的站点目录';
-$dirs = [
-    "$baseDir/storage/framework/views",
-    "$baseDir/storage/framework/cache",
-    "$baseDir/storage/framework/sessions",
-    "$baseDir/storage/app/public",
-    "$baseDir/storage/logs",
-    "$baseDir/bootstrap/cache",
-];
-foreach ($dirs as $dir) {
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
-    }
-}
-echo "0.1 storage directories ensured\n";
-
-$kernel->bootstrap();
-$db = $app->make('db');
-
-$db->statement('CREATE TABLE IF NOT EXISTS migrations (
-    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    migration VARCHAR(255) NOT NULL,
-    batch INT NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-echo "1. migrations table OK\n";
-
-$publicStorage = '/www/wwwroot/你的站点目录/public/storage';
-if (!file_exists($publicStorage)) {
-    symlink('/www/wwwroot/你的站点目录/storage/app/public', $publicStorage);
-    echo "2. storage link created\n";
-} else {
-    echo "2. storage link exists\n";
-}
-
-$migrator = $app->make('migrator');
-$migrator->setOutput(new Symfony\Component\Console\Output\ConsoleOutput());
-$migrator->run(database_path('migrations'));
-echo "3. migrations complete\n";
-
-$existing = $db->table('users')->where('email', 'admin@licenseos.com')->first();
-if (!$existing) {
-    $tenant = $db->table('tenants')->first();
-    if (!$tenant) {
-        $tenantId = $db->table('tenants')->insertGetId([
-            'name' => 'LicenseOS', 'email' => 'admin@licenseos.com',
-            'commission_rate' => 10, 'status' => 'active',
-            'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
-        ]);
-    } else { $tenantId = $tenant->id; }
-    $db->table('users')->insertGetId([
-        'name' => 'Admin', 'email' => 'admin@licenseos.com',
-        'password' => password_hash('123456', PASSWORD_BCRYPT),
-        'role' => 'super_admin', 'tenant_id' => $tenantId,
-        'email_verified_at' => date('Y-m-d H:i:s'),
-        'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
-    ]);
-    echo "4. admin user created\n";
-} else { echo "4. admin user exists\n"; }
-
-echo "\n=== All done! Login: admin@licenseos.com / 123456 ===\n";
-PHPEOF
-/www/server/php/83/bin/php -d opcache.jit=disable /tmp/deploy_init.php
+cd /www/wwwroot/你的站点目录
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/init.php
 ```
 
-> ⚠️ 执行前必须将脚本中 **两处** `你的站点目录` 替换为实际路径（如 `sz.djkz.top`）
-> 
-> 如果迁移中途报错 `Duplicate column` 或 `Table already exists`，说明迁移部分执行过。
-> 再次运行本脚本即可（幂等安全），已完成的迁移会自动跳过。
+- 数据库中**已有超管**时：自动跳过账号创建，现有账号密码分毫不动。
+- 全新库：创建默认超管 `admin@licenseos.com / 123456`，**登录后立即修改密码**。
+
+### 6.2 结构升级（版本升级 / 服务器搬家专用）
+
+```bash
+cd /www/wwwroot/你的站点目录
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/migrate.php
+```
+
+- 只执行迁移文件（加新表、新字段），**不碰任何现有数据、账号、密码、站点设置**。
+- 幂等安全：重复执行自动跳过已完成迁移；历史上执行了一半的迁移遇到 `Duplicate column` / `already exists` 会自动记录并跳过，继续后续迁移。
+- 顺带自动创建 `public/storage` 存储链接（已存在则不动）。
+- 中途报错修复后直接重跑即可，无需手工修补数据库。
 
 ---
 
@@ -258,148 +185,43 @@ PHPEOF
 
 同时确认所有者为 `www`（文件列表的"所有者"列应显示 `www`，否则右键 → **所有者** 改为 `www`）。
 
-### 7.5 建立存储链接（仅首次需要）
+### 7.5 存储链接（脚本已自动处理）
 
-> 如果 Logo/Favicon 使用上传模式，需确保已建立存储链接：
+`deploy/migrate.php` 与 `deploy/init.php` 会自动创建 `public/storage` 软链接，一般无需手动操作。
+若个别环境创建失败，在宝塔终端手动执行：
 
 ```bash
-cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php artisan storage:link
+ln -s /www/wwwroot/你的站点目录/storage/app/public /www/wwwroot/你的站点目录/public/storage
 ```
 
-> 此命令只需执行一次。执行后 `public/storage` 会链接到 `storage/app/public`，上传的文件才能通过 URL 访问。
+> 建立后上传的文件（Logo、产品封面等）才能通过 URL 访问。
 
 ---
 
-## 八、发布前端资产（必须执行，共 3 步）
+## 八、发布界面资产 + 清缓存（必须执行，共 2 条命令）
 
-> 宝塔终端依次执行以下 3 个脚本，解决：后台 UI 无样式、登录无反应、组件加载失败
+> 解决：后台 UI 无样式、登录按钮无反应、组件加载失败、升级后页面异常。
+> 使用仓库自带脚本，自动识别路径、不依赖 artisan。
 
-### 8.1 发布 Filament CSS/JS
-
-```bash
-cat > /tmp/publish_filament.php << 'PHPEOF'
-<?php
-$vendorBase = '/www/wwwroot/你的站点目录/vendor/filament';
-$jsBase = '/www/wwwroot/你的站点目录/public/js/filament';
-$cssBase = '/www/wwwroot/你的站点目录/public/css/filament';
-$distDirs = glob($vendorBase . '/*/dist', GLOB_ONLYDIR);
-$jsCount = 0;
-$cssCount = 0;
-foreach ($distDirs as $distDir) {
-    $package = basename(dirname($distDir));
-    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($distDir, RecursiveDirectoryIterator::SKIP_DOTS));
-    foreach ($iterator as $file) {
-        $ext = $file->getExtension();
-        if ($ext === 'js') {
-            $targetDir = $jsBase . '/' . $package;
-        } elseif ($ext === 'css') {
-            $targetDir = $cssBase . '/' . $package;
-        } else {
-            continue;
-        }
-        $relativePath = str_replace($distDir . '/', '', $file->getPathname());
-        $targetPath = $targetDir . '/' . $relativePath;
-        @mkdir(dirname($targetPath), 0755, true);
-        if (copy($file->getPathname(), $targetPath)) {
-            if ($ext === 'js') $jsCount++; else $cssCount++;
-        }
-    }
-}
-echo "Filament: {$cssCount} CSS + {$jsCount} JS files published\n";
-PHPEOF
-/www/server/php/83/bin/php /tmp/publish_filament.php
-```
-
-### 8.2 修复 Filament 资产文件名（Livewire 登录依赖此步）
-
-> Filament 注册器用 `support.js` 等名称加载，但 dist 目录中的文件叫 `index.js`。此脚本自动修正。
+### 8.1 发布界面资产（Filament + 文件名修正 + Livewire 一次完成）
 
 ```bash
-cat > /tmp/fix_asset_names.php << 'PHPEOF'
-<?php
-$base = '/www/wwwroot/你的站点目录/public';
-$jsMap = [
-    "$base/js/filament/support/index.js" => "$base/js/filament/support/support.js",
-    "$base/js/filament/filament/index.js" => "$base/js/filament/filament/app.js",
-    "$base/js/filament/notifications/index.js" => "$base/js/filament/notifications/notifications.js",
-    "$base/js/filament/forms/index.js" => "$base/js/filament/forms/forms.js",
-    "$base/js/filament/tables/index.js" => "$base/js/filament/tables/tables.js",
-];
-$cssMap = [
-    "$base/css/filament/support/index.css" => "$base/css/filament/support/support.css",
-    "$base/css/filament/filament/theme.css" => "$base/css/filament/filament/app.css",
-    "$base/css/filament/forms/index.css" => "$base/css/filament/forms/forms.css",
-];
-foreach (array_merge($jsMap, $cssMap) as $src => $dst) {
-    if (file_exists($src) && !file_exists($dst)) {
-        copy($src, $dst);
-        echo "Fixed: " . basename($dst) . "\n";
-    }
-}
-echo "Asset names fixed\n";
-PHPEOF
-/www/server/php/83/bin/php /tmp/fix_asset_names.php
+cd /www/wwwroot/你的站点目录
+/www/server/php/83/bin/php deploy/assets.php
 ```
 
-### 8.3 发布 Livewire JS
+> 输出 `Filament 发布：xx 个 JS + xx 个 CSS`、`Livewire 发布：xx 个文件` 即成功。
+> **每次更新代码后必须重新执行**，否则后台会变成没有样式的「毛坯房」。
 
-> Livewire 是 Filament 表单交互的核心，缺少此步会导致登录按钮无反应。
+### 8.2 清除缓存
 
 ```bash
-cat > /tmp/publish_livewire.php << 'PHPEOF'
-<?php
-$src = '/www/wwwroot/你的站点目录/vendor/livewire/livewire/dist';
-$dst = '/www/wwwroot/你的站点目录/public/vendor/livewire';
-@mkdir($dst, 0755, true);
-$count = 0;
-$iterator = new RecursiveIteratorIterator(
-    new RecursiveDirectoryIterator($src, RecursiveDirectoryIterator::SKIP_DOTS)
-);
-foreach ($iterator as $file) {
-    $relativePath = str_replace($src . '/', '', $file->getPathname());
-    $targetPath = $dst . '/' . $relativePath;
-    @mkdir(dirname($targetPath), 0755, true);
-    if (copy($file->getPathname(), $targetPath)) {
-        $count++;
-    }
-}
-echo "Livewire: $count files published\n";
-PHPEOF
-/www/server/php/83/bin/php /tmp/publish_livewire.php
+cd /www/wwwroot/你的站点目录
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/clear-cache.php
 ```
 
-> ⚠️ 以上 3 个脚本中的 `你的站点目录` 都必须替换为实际路径
-
-### 8.4 清除缓存
-
-> 更新代码或迁移后必须执行，确保路由和配置缓存为最新状态。
-
-```bash
-cat > /tmp/clear_cache.php << 'PHPEOF'
-<?php
-require '/www/wwwroot/你的站点目录/vendor/autoload.php';
-$app = require '/www/wwwroot/你的站点目录/bootstrap/app.php';
-$kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
-$kernel->bootstrap();
-
-// 删除无效的路由缓存（防止首页 404）
-$cachePath = $app->getCachedRoutesPath();
-if (file_exists($cachePath)) {
-    unlink($cachePath);
-    echo "Deleted route cache: $cachePath\n";
-} else {
-    echo "No route cache found\n";
-}
-
-// 清除应用缓存
-$app->make('cache')->flush();
-echo "Application cache flushed\n";
-echo "Done!\n";
-PHPEOF
-/www/server/php/83/bin/php -d opcache.jit=disable /tmp/clear_cache.php
-```
-
-> 输出 `Application cache flushed` 表示成功
+> 一次清掉：配置/路由缓存、编译视图、应用缓存（站点设置等）、OPcache。
+> 输出 `=== 缓存清理完成 ===` 即成功。
 
 ---
 
@@ -565,16 +387,18 @@ cd /www/wwwroot/你的站点目录
 # 1) 依赖更新（composer.json 有变化时才需要；执行一遍也无害）
 COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d opcache.jit=disable composer.phar install --optimize-autoloader --no-dev --no-interaction --no-scripts
 
-# 2) 数据库结构升级（增量迁移，只加新表新字段，不动老数据；重复执行安全）
-/www/server/php/83/bin/php artisan migrate --force
-# 如果 artisan migrate 报错，改用第六章 6.1 的迁移脚本（幂等安全）
+# 2) 数据库结构升级（只加新表新字段；绝不改动现有数据/账号/密码；重复执行安全）
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/migrate.php
 
-# 3) 后台界面资产发布（必做！不做后台就会「裸奔」没样式，按第八章 8.1 + 8.2 + 8.3 三个脚本依次执行）
+# 3) 后台界面资产发布（必做！不做后台就没样式）
+/www/server/php/83/bin/php deploy/assets.php
 
-# 4) 清旧缓存（执行第八章 8.4 脚本）
+# 4) 清旧缓存
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/clear-cache.php
 ```
 
-> 为什么第 3 步必做：后台（控制台）的样式文件是部署时生成到 `public/` 的，代码更新后必须重新发布，否则后台会变成没有样式的「毛坯房」。
+> ⚠️ 升级**不要运行 `deploy/init.php`**（那是全新站点首次安装用的）。升级全程不会创建或修改任何账号密码。
+> 为什么第 3 步必做：后台样式文件部署在 `public/`，代码更新后必须重新发布，否则后台会变成「毛坯房」。
 
 ### C.5 验证升级成功
 
@@ -597,17 +421,17 @@ COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d op
 | make() on null          | Composer 缺少 `--no-scripts` 参数，Laravel 11.44.7 已知 bug，本教程已加 `--no-scripts`；如仍报错见附录 E |
 | MissingAppKeyException  | 4.3 没执行 → 重新生成 APP_KEY                                                              |
 | 500 Permission denied   | 第七章没执行 → 重新执行权限命令                                                                   |
-| 首页 404（其他页面正常）          | 路由缓存损坏 → 执行 8.4 清除缓存脚本                                                              |
+| 首页 404（其他页面正常）          | 路由缓存损坏 → 执行 `deploy/clear-cache.php`（第八章 8.2）                                                              |
 | 所有页面都 404               | 第九章伪静态没配 → 粘贴 try_files 规则                                                          |
 | 数据库连接失败                 | DB_HOST 必须是 `127.0.0.1`（不是 db）                                                      |
 | Composer 卡住             | 必须加 `COMPOSER_ALLOW_SUPERUSER=1`                                                    |
 | 后台搜索/删除/编辑转圈不停          | 伪静态规则含 `$uri/` → 改为 `try_files $uri /index.php?$query_string;`                      |
-| 后台 UI 无样式/纯 HTML        | 8.1 Filament CSS/JS 资产未发布 → 重新执行发布脚本                                                |
-| 后台登录按钮无反应               | 8.2/8.3 未执行 → Livewire JS 缺失或 Filament 资产文件名未修复                                     |
-| 登录报 "凭证不匹配"             | 6.1 创建管理员脚本未执行 → 重新运行部署初始化脚本                                                        |
+| 后台 UI 无样式/纯 HTML        | 未执行 `deploy/assets.php` → 执行第八章 8.1                                                |
+| 后台登录按钮无反应               | `deploy/assets.php` 未执行 → 执行第八章 8.1（含 Livewire 与文件名修正）                                     |
+| 登录报 "凭证不匹配"             | 全新站点未执行 `deploy/init.php` → 执行第六章 6.1（已有超管的老站勿用）                                                        |
 | 后台按钮 SVG 图标持续旋转         | `FilamentServiceProvider.php` 中的 CSS renderHook 未部署 → 上传更新文件                        |
 | Livewire 405 错误         | 伪静态规则含 `$uri/` → 删除 `$uri/`，见第九章                                                    |
-| 迁移报 Duplicate column    | 再次运行 6.1 脚本即可（幂等安全）                                                                 |
+| 迁移报 Duplicate column    | `deploy/migrate.php` 会自动记录并跳过，重跑即可                                                                 |
 
 ---
 
@@ -622,24 +446,32 @@ COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d op
 | 操作          | 何时需要          | 参考章节        |
 | ----------- | ------------- | ----------- |
 | Composer 安装 | vendor/ 不存在时  | 第五章         |
-| 数据库迁移 + 初始化 | **每次必须**      | 第六章 6.1 脚本  |
+| 数据库结构升级 | **每次必须**      | `deploy/migrate.php`（第六章 6.2，不碰账号密码）  |
 | 目录权限        | **每次必须**      | 第七章         |
-| 前端资产发布      | **每次必须**（3 步） | 第八章 8.1-8.3 |
+| 界面资产发布      | **每次必须** | `deploy/assets.php`（第八章 8.1） |
 
 ### Q2：快速重新部署命令
 
 > 将以下 4 步复制到宝塔终端依次执行（已包含完整备份恢复场景）：
 
-**第 1 步：数据库迁移 + 初始化**（即第六章 6.1 的脚本，复制整段执行）
+**第 1 步：数据库结构升级**（不碰任何账号密码与现有数据）
+
+```bash
+cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php -d opcache.jit=disable deploy/migrate.php
+```
 
 **第 2 步：目录权限**（即第七章，在宝塔文件管理器中设置 `storage/` 和 `bootstrap/cache/` 权限为 775，所有者为 www）
 
-**第 3 步：发布前端资产**（即第八章 8.1 + 8.2 + 8.3，依次执行三个脚本）
+**第 3 步：发布界面资产**
+
+```bash
+cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php deploy/assets.php
+```
 
 **第 4 步：清缓存**
 
 ```bash
-rm -f /www/wwwroot/你的站点目录/bootstrap/cache/config.php /www/wwwroot/你的站点目录/bootstrap/cache/routes-v7.php /www/wwwroot/你的站点目录/bootstrap/cache/services.php /www/wwwroot/你的站点目录/bootstrap/cache/packages.php
+cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php -d opcache.jit=disable deploy/clear-cache.php
 ```
 
 ### Q3：登录提示 "These credentials do not match our records" 但邮箱没错
@@ -702,17 +534,17 @@ cd /www/wwwroot/新站点目录
 chown -R www:www storage bootstrap/cache
 chmod -R 775 storage bootstrap/cache
 
-# 2) 存储链接（如果解压后 public/storage 不存在才需要）
-/www/server/php/83/bin/php artisan storage:link
+# 2) 结构升级 + 存储链接（只加新表新字段，绝不改动导入的老数据/账号/密码）
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/migrate.php
 
-# 3) 增量迁移（数据库已是最新时执行也安全，不会动老数据）
-/www/server/php/83/bin/php artisan migrate --force
+# 3) 后台界面资产（必做，否则后台没样式）
+/www/server/php/83/bin/php deploy/assets.php
 
-# 4) 后台界面资产（必做，否则后台没样式；按第八章 8.1 + 8.2 + 8.3 执行）
-
-# 5) 清缓存（第八章 8.4）
+# 4) 清缓存
+/www/server/php/83/bin/php -d opcache.jit=disable deploy/clear-cache.php
 ```
 
+> 搬家**不要运行 `deploy/init.php`**：老库已有超管，虽然脚本会自动跳过，但没必要。
 > `vendor` 已随打包带过来，一般无需重装依赖；若缺失再按第五章安装。
 > 伪静态按第九章配置，SSL 按第十章申请。
 
@@ -729,9 +561,9 @@ chmod -R 775 storage bootstrap/cache
 | 打开就 500 | `.env` 数据库信息没改成新库的 |
 | 老数据「乱码/解密失败」 | `APP_KEY` 被改了 → 还原成老站的 |
 | 403 | 运行目录没设 `/public` |
-| 后台是「毛坯房」没样式 | 没执行第八章资产发布（8.1–8.3） |
+| 后台是「毛坯房」没样式 | 没执行 `deploy/assets.php`（第八章 8.1） |
 | 页面空白/报错 | `storage` 权限没设（F.4 第 1 步） |
-| 图片不显示 | `public/storage` 链接缺失 → `storage:link` |
+| 图片不显示 | `public/storage` 链接缺失 → 重跑 `deploy/migrate.php` 或手动 `ln -s`（7.5） |
 
 ---
 
@@ -1708,11 +1540,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
 ---
 
-## 附录 H：`artisan migrate` 报错时的绕过方案
+## 附录 H：artisan 命令报错时的统一替代方案
 
 ### 何时使用
 
-当 `php artisan migrate` 报以下错误时：
+当 `php artisan ...` 报以下错误时：
 
 ```
 Call to a member function make() on null
@@ -1721,42 +1553,30 @@ at vendor/laravel/framework/src/Illuminate/Console/Command.php:173
 
 这是 Laravel 11 + 某些 PHP 8.3 扩展（如 opcache JIT）的兼容性问题，导致 Artisan CLI 的容器绑定失败。**网站本身运行正常**，仅命令行工具受影响。
 
-### 绕过命令
+### 统一替代：仓库自带 deploy/ 脚本
 
-直接调用 Laravel 的 `migrator` 服务执行迁移，完全绕过 Artisan CLI：
+不依赖 artisan、自动识别站点路径、内置环境预处理（预建缓存表、补齐运行目录）：
+
+| 原命令 | 替代脚本 |
+| --- | --- |
+| `php artisan migrate` | `deploy/migrate.php`（结构升级，不碰账号密码） |
+| `php artisan storage:link` | `deploy/migrate.php` 自动处理 |
+| `php artisan filament:assets` / `livewire:publish` | `deploy/assets.php` |
+| `php artisan config:clear` / `route:clear` / `cache:clear` / `view:clear` | `deploy/clear-cache.php` |
+| 首次安装创建超管 | `deploy/init.php`（仅全新站点；已有超管自动跳过） |
+
+执行方式（以结构升级为例）：
 
 ```bash
-cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php -d opcache.jit=disable -r "require 'vendor/autoload.php'; \$app = require 'bootstrap/app.php'; \$kernel = \$app->make(\Illuminate\Contracts\Console\Kernel::class); \$kernel->bootstrap(); \$migrator = \$app->make('migrator'); \$migrator->setOutput(new \Symfony\Component\Console\Output\ConsoleOutput()); \$migrator->run(database_path('migrations'), ['pretend' => false, 'force' => true]); echo 'Done'.PHP_EOL;"
+cd /www/wwwroot/你的站点目录 && /www/server/php/83/bin/php -d opcache.jit=disable deploy/migrate.php
 ```
-
-### 工作原理
-
-| 步骤                              | 说明                                |
-| ------------------------------- | --------------------------------- |
-| `require 'vendor/autoload.php'` | 加载 Composer 自动加载器                 |
-| `require 'bootstrap/app.php'`   | 创建 Laravel 应用实例                   |
-| `$kernel->bootstrap()`          | 启动应用（加载配置、服务提供者等）                 |
-| `$app->make('migrator')`        | 获取 Laravel 内置迁移服务                 |
-| `$migrator->run(...)`           | 直接执行 `database/migrations` 下的迁移文件 |
-
-### 与其他 artisan 命令的替代
-
-| 原命令                                | 替代方案                                       |
-| ---------------------------------- | ------------------------------------------ |
-| `php artisan migrate`              | 使用上述绕过命令                                   |
-| `php artisan config:clear`         | `rm -f bootstrap/cache/config.php`         |
-| `php artisan cache:clear`          | `rm -f bootstrap/cache/cache.php` 或清 Redis |
-| `php artisan route:clear`          | `rm -f bootstrap/cache/routes-v7.php`      |
-| `php artisan view:clear`           | `rm -rf storage/framework/views/*.php`     |
-| `php artisan admin:reset-password` | 网站正常运行则不影响，仅 CLI 受影响                       |
 
 ### 根治方法
 
-此问题通常由以下原因引起：
-
-1. **PHP opcache JIT 冲突**：命令中加 `-d opcache.jit=disable` 可缓解
-2. **Composer 安装时未加 `--no-scripts`**：重新执行 `composer install --no-scripts --no-dev --optimize-autoloader`
-3. **vendor 目录不完整**：删除 `vendor/` 重新执行 Composer 安装
+1. **PHP opcache JIT 冲突**：命令加 `-d opcache.jit=disable`。
+2. **Composer 安装未加 `--no-scripts`**：重新执行 `composer install --no-scripts --no-dev --optimize-autoloader`。
+3. **vendor 目录不完整**：删除 `vendor/` 重新执行第五章。
+4. **目录权限**：`storage/` 与 `bootstrap/cache/` 所有者 www、权限 775（第七章）。
 
 ---
 
