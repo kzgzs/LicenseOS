@@ -16,7 +16,7 @@ class CouponController extends Controller
      * Validate a coupon code and get discount details.
      * POST /api/v3/coupons/validate
      */
-    public function validate(Request $request)
+    public function validateCoupon(Request $request)
     {
         $request->validate([
             'code' => 'required|string|max:50',

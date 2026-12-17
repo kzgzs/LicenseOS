@@ -34,9 +34,9 @@ class FilamentServiceProvider extends PanelProvider
             ->login(false)
             ->brandName(function () {
                 try {
-                    return __(SiteSetting::get('site_name', config('app.name', 'Platform')));
+                    return __(SiteSetting::get('site_name', config('app.name', 'Platform'))) . ' ' . config('app.version', 'V7');
                 } catch (\Throwable $e) {
-                    return config('app.name', 'Platform');
+                    return config('app.name', 'Platform') . ' ' . config('app.version', 'V7');
                 }
             })
             ->colors([
@@ -55,7 +55,18 @@ class FilamentServiceProvider extends PanelProvider
                     .fi-btn.fi-loading .animate-spin,
                     .fi-input-wrp.fi-loading .animate-spin,
                     .fi-ta-action.fi-loading .animate-spin { display: inline-block !important; }
-                </style>',
+                    /* 侧栏收窄，给内容区留更多空间 */
+                    :root { --sidebar-width: 13rem; }
+                    .fi-sidebar-nav { padding: .75rem .5rem; }
+                    .fi-sidebar-item-button { padding: .5rem .625rem; font-size: .8125rem; }
+                    .fi-sidebar-group-label { font-size: .6875rem; }
+                    /* 统一由风格按钮管理明暗，隐藏面板自带的三态切换 */
+                    .fi-theme-switcher { display: none !important; }
+                </style>' . view('partials.ui-styles')->render(),
+            )
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn (): string => '<div data-ui-style-slot="compact"></div>',
             )
             ->renderHook(
                 PanelsRenderHook::TOPBAR_END,

@@ -42,6 +42,28 @@ class CommissionResource extends Resource
                 Tables\Columns\TextColumn::make('developer_income')
                     ->prefix(SiteSetting::get('currency_symbol', '¥'))->numeric(decimalPlaces: 2)->label(__('admin.commission.developer_income')),
                 Tables\Columns\TextColumn::make('rate')->suffix('%'),
+                Tables\Columns\TextColumn::make('commission_pool')->label(__('推广佣金池'))
+                    ->prefix(SiteSetting::get('currency_symbol', '¥'))->numeric(decimalPlaces: 2),
+                Tables\Columns\TextColumn::make('affiliate.name')->label(__('一级推广者'))->placeholder('-')->searchable(),
+                Tables\Columns\TextColumn::make('affiliate_fee')->label(__('一级佣金'))
+                    ->prefix(SiteSetting::get('currency_symbol', '¥'))->numeric(decimalPlaces: 2),
+                Tables\Columns\TextColumn::make('affiliateLevel2.name')->label(__('二级推广者'))->placeholder('-')->toggleable(),
+                Tables\Columns\TextColumn::make('affiliate_level2_fee')->label(__('二级佣金'))
+                    ->prefix(SiteSetting::get('currency_symbol', '¥'))->numeric(decimalPlaces: 2)->toggleable(),
+                Tables\Columns\TextColumn::make('salesProfile.real_name')->label(__('专业销售'))->placeholder('-')->toggleable(),
+                Tables\Columns\TextColumn::make('sales_fee')->label(__('专业销售收益'))
+                    ->prefix(SiteSetting::get('currency_symbol', '¥'))->numeric(decimalPlaces: 2)->toggleable(),
+                Tables\Columns\TextColumn::make('status')->label(__('佣金状态'))->badge()
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'confirmed' => __('已确认'),
+                        'reversed' => __('已冲回'),
+                        default => __('待确认'),
+                    })
+                    ->color(fn (string $state): string => match ($state) {
+                        'confirmed' => 'success',
+                        'reversed' => 'danger',
+                        default => 'warning',
+                    }),
                 Tables\Columns\TextColumn::make('created_at')->label(__('admin.common.created_at'))
                     ->dateTime(timezone: SiteSetting::get('timezone', 'Asia/Shanghai'))
                     ->sortable(),

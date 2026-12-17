@@ -32,6 +32,18 @@ class Kernel extends ConsoleKernel
 
         // Calculate developer credit scores daily
         $schedule->command('freelance:calculate-scores')->dailyAt('03:00');
+
+        // 推广佣金确认期届满自动确认
+        $schedule->command('affiliate:confirm-commissions')->hourly();
+
+        // 专业销售接待跟进检查
+        $schedule->command('sales:follow-up-check')->hourly();
+
+        // 专业销售结算观察期释放
+        $schedule->command('sales:settlements-release')->dailyAt('02:30');
+
+        // 专属链接与报价过期失效
+        $schedule->command('sales:expire-links')->dailyAt('00:10');
     }
 
     protected function commands(): void

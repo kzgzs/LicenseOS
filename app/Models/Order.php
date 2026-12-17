@@ -8,6 +8,7 @@ class Order extends Model
 {
     protected $fillable = [
         'tenant_id', 'product_id', 'user_id', 'referred_by',
+        'sales_channel', 'sales_quote_id', 'purchase_link_id', 'affiliate_rate_snapshot',
         'amount', 'currency', 'status', 'payment_method',
         'payment_intent_id', 'checkout_session_id', 'refunded_at',
         // Pricing tier fields
@@ -24,6 +25,7 @@ class Order extends Model
         'tier_months' => 'integer',
         'tier_days' => 'integer',
         'is_trial' => 'boolean',
+        'affiliate_rate_snapshot' => 'array',
     ];
 
     public function tenant() { return $this->belongsTo(Tenant::class); }
@@ -31,6 +33,12 @@ class Order extends Model
     public function buyer() { return $this->belongsTo(User::class, 'user_id'); }
     public function affiliate() { return $this->belongsTo(User::class, 'referred_by'); }
     public function commission() { return $this->hasOne(Commission::class); }
+    public function salesQuote() { return $this->belongsTo(SalesQuote::class, 'sales_quote_id'); }
+    public function purchaseLink() { return $this->belongsTo(SalesPurchaseLink::class, 'purchase_link_id'); }
+    public function transactionSnapshot() { return $this->hasOne(SalesTransactionSnapshot::class); }
+    public function salesSettlement() { return $this->hasOne(SalesSettlement::class); }
+
+    public function isProfessionalSale(): bool { return $this->sales_channel === 'professional'; }
     public function licenses() { return $this->hasMany(License::class); }
     public function refunds() { return $this->hasMany(Refund::class); }
 

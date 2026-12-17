@@ -90,6 +90,13 @@ class Settings extends Page implements HasForms
             'payout_min_amount' => config('services.platform.payout_min_amount', 10),
             'payout_delay_days' => config('services.platform.payout_delay_days', 7),
             'affiliate_rate' => SiteSetting::get('affiliate_rate', '10'),
+            'affiliate_enabled' => SiteSetting::get('affiliate_enabled', '1'),
+            'affiliate_pool_rate' => SiteSetting::get('affiliate_pool_rate', '10'),
+            'affiliate_level1_share' => SiteSetting::get('affiliate_level1_share', '70'),
+            'affiliate_level2_share' => SiteSetting::get('affiliate_level2_share', '30'),
+            'affiliate_confirm_days' => SiteSetting::get('affiliate_confirm_days', '7'),
+            'sales_follow_up_hours' => SiteSetting::get('sales_follow_up_hours', '48'),
+            'sales_follow_up_review_hours' => SiteSetting::get('sales_follow_up_review_hours', '120'),
             'affiliate_cookie_days' => SiteSetting::get('affiliate_cookie_days', '30'),
             'affiliate_min_payout' => SiteSetting::get('affiliate_min_payout', '100'),
             'renew_warning_days' => SiteSetting::get('renew_warning_days', '7'),
@@ -465,15 +472,39 @@ class Settings extends Page implements HasForms
                                 Section::make(__('推广联盟设置'))
                                     ->description(__('配置推广计划：推广员带来新客户可获得佣金。'))
                                     ->schema([
-                                        TextInput::make('affiliate_rate')->label(__('推广佣金比例(%)'))
+                                        Toggle::make('affiliate_enabled')->label(__('启用普通推广联盟'))
+                                            ->default(true)
+                                            ->helperText(__('关闭后新订单不再产生普通推广佣金，历史订单不受影响。')),
+                                        TextInput::make('affiliate_pool_rate')->label(__('推广佣金池比例(%)'))
+                                            ->numeric()->minValue(0)->maxValue(90)->suffix('%')->default('10')
+                                            ->helperText(__('佣金池出自开发者份额，不叠加在平台收入之上，不得侵蚀平台基础服务费。默认10%。')),
+                                        TextInput::make('affiliate_level1_share')->label(__('直接推广者分配(%)'))
+                                            ->numeric()->minValue(0)->maxValue(100)->suffix('%')->default('70')
+                                            ->helperText(__('两级分配合计必须为100%。无上级时直接推广者获得佣金池100%。')),
+                                        TextInput::make('affiliate_level2_share')->label(__('上级推广者分配(%)'))
+                                            ->numeric()->minValue(0)->maxValue(100)->suffix('%')->default('30'),
+                                        TextInput::make('affiliate_confirm_days')->label(__('佣金确认期(天)'))
+                                            ->numeric()->minValue(0)->maxValue(365)->suffix(__('天'))->default('7')
+                                            ->helperText(__('订单支付后经过确认期，佣金才从待确认转为可提现余额。')),
+                                        TextInput::make('affiliate_rate')->label(__('旧版推广比例(%)·兼容回退'))
                                             ->numeric()->minValue(0)->maxValue(50)->suffix('%')->default('10')
-                                            ->helperText(__('推广员获得的订单金额百分比。例如10%表示推广员获得每笔推荐订单的10%。')),
+                                            ->helperText(__('仅在未设置佣金池比例时作为回退值，建议直接使用上方佣金池比例。')),
                                         TextInput::make('affiliate_cookie_days')->label(__('Cookie有效期(天)'))
                                             ->numeric()->minValue(1)->maxValue(365)->suffix(__('天'))->default('30')
                                             ->helperText(__('推广Cookie的有效期。例如30天表示用户点击推广链接后30天内的购买都归因于该推广员。')),
                                         TextInput::make('affiliate_min_payout')->label(__('推广最低提现'))
                                             ->numeric()->minValue(1)->default('100')
                                             ->helperText(__('推广员可提现的最低余额。')),
+                                    ]),
+                                Section::make(__('专业销售设置'))
+                                    ->description(__('高价值产品专业销售体系：接待跟进时限。客户暂无回应不会自动取消接待权。'))
+                                    ->schema([
+                                        TextInput::make('sales_follow_up_hours')->label(__('首次跟进时限(小时)'))
+                                            ->numeric()->minValue(1)->maxValue(720)->default('48')
+                                            ->helperText(__('接待锁定后超过此时限无有效跟进将提醒销售人员。')),
+                                        TextInput::make('sales_follow_up_review_hours')->label(__('长期失联复核时限(小时)'))
+                                            ->numeric()->minValue(1)->maxValue(2160)->default('120')
+                                            ->helperText(__('超过此时限无有效跟进将转平台复核处理。')),
                                     ]),
                                 Section::make(__('授权保护'))
                                     ->description(__('注入到客户站点的授权 SDK 行为参数。'))
@@ -740,6 +771,14 @@ class Settings extends Page implements HasForms
         try {
             $data = $this->form->getState();
 
+            // 两级推广分配比例合计必须为100
+            $level1 = (float) ($data['affiliate_level1_share'] ?? 70);
+            $level2 = (float) ($data['affiliate_level2_share'] ?? 30);
+            if (abs($level1 + $level2 - 100) > 0.001) {
+                Notification::make()->danger()->title(__('两级推广分配比例合计必须为100%'))->send();
+                return;
+            }
+
             $siteSettings = [
                 'site_name', 'site_logo', 'site_favicon', 'preloader_type', 'preloader_image',
                 'seo_title', 'seo_description', 'seo_keywords',
@@ -754,6 +793,9 @@ class Settings extends Page implements HasForms
                 'reviews_enabled',
                 'wechat_login_enabled', 'wechat_open_app_id', 'wechat_open_app_secret',
                 'affiliate_rate', 'affiliate_cookie_days', 'affiliate_min_payout',
+                'affiliate_enabled', 'affiliate_pool_rate', 'affiliate_level1_share',
+                'affiliate_level2_share', 'affiliate_confirm_days',
+                'sales_follow_up_hours', 'sales_follow_up_review_hours',
                 'renew_warning_days',
                 'share_enabled', 'share_default_image', 'share_default_description',
                 'sms_enabled', 'sms_provider',

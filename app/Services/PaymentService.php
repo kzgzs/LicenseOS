@@ -36,6 +36,10 @@ class PaymentService
         if ($this->alipay->isConfigured()) {
             $methods[] = 'alipay';
         }
+        // 本地演示环境且未配置任何真实网关时，提供模拟支付（生产环境绝不启用）
+        if (empty($methods) && app()->environment('local')) {
+            $methods[] = 'simulated';
+        }
         return $methods;
     }
 
@@ -66,12 +70,25 @@ class PaymentService
         $tierLabel = $tier['label'] ?? '';
         $isTrial = $tier['type'] === 'trial';
 
-        // Get affiliate referral from cookie
+        // Get affiliate referral from cookie (last valid touch within cookie window)
         $referredBy = (int) request()->cookie('affiliate_ref', 0) ?: null;
         // Don't attribute self-referrals
         if ($referredBy && $referredBy === $userId) {
             $referredBy = null;
         }
+        // 产品/全局推广开关与推广者资格校验
+        if ($referredBy) {
+            $referrer = \App\Models\User::find($referredBy);
+            if (!$referrer || !$referrer->isAffiliateActive()
+                || !$product->affiliate_enabled
+                || !SiteSetting::getBoolean('affiliate_enabled', true)) {
+                $referredBy = null;
+            }
+        }
+
+        // 下单时固化费率快照（成交后按快照计算，费率调整不追溯）
+        $rateSnapshot = $this->commission->buildRateSnapshot($product->tenant);
+        $salesChannel = $referredBy ? 'affiliate' : 'normal';
 
         // If amount is 0 (free trial), create paid order directly
         if ($amount <= 0) {
@@ -80,6 +97,8 @@ class PaymentService
                 'product_id' => $product->id,
                 'user_id' => $userId,
                 'referred_by' => $referredBy,
+                'sales_channel' => $salesChannel,
+                'affiliate_rate_snapshot' => $rateSnapshot,
                 'amount' => 0,
                 'status' => 'pending',
                 'payment_method' => 'free',
@@ -114,6 +133,8 @@ class PaymentService
             'product_id' => $product->id,
             'user_id' => $userId,
             'referred_by' => $referredBy,
+            'sales_channel' => $salesChannel,
+            'affiliate_rate_snapshot' => $rateSnapshot,
             'amount' => $amount,
             'status' => 'pending',
             'payment_method' => $method,
@@ -124,35 +145,107 @@ class PaymentService
             'is_trial' => $isTrial,
         ]);
 
-        if ($method === 'wechat') {
-            $result = $this->wechat->createNativeOrder($order);
-            return [
-                'order' => $order,
-                'checkout_url' => $result['code_url'],
-                'session_id' => $order->id,
-            ];
-        }
-
-        if ($method === 'alipay') {
-            // Detect mobile via User-Agent to choose WapPay or PagePay
-            $userAgent = request()->userAgent() ?? '';
-            $isMobile = (bool) preg_match('/Mobile|Android|iPhone|iPad|iPod/i', $userAgent);
-            $url = $isMobile ? $this->alipay->createWapPay($order) : $this->alipay->createPagePay($order);
-            return [
-                'order' => $order,
-                'checkout_url' => $url,
-                'session_id' => $order->id,
-            ];
-        }
-
-        // Default: Stripe
-        $session = $this->stripe->createCheckoutSession($order, $product->tenant);
+        $result = $this->initiateGatewayPayment($order, $method);
 
         return [
             'order' => $order,
-            'checkout_url' => $session['url'],
-            'session_id' => $session['id'],
+            'checkout_url' => $result['checkout_url'],
+            'session_id' => $result['session_id'],
         ];
+    }
+
+    /**
+     * 通过专业销售专属购买链接创建订单并发起支付。
+     * 价格与交易条件完全来自报价快照，客户端不可修改。
+     */
+    public function createOrderForPurchaseLink(\App\Models\SalesPurchaseLink $link, \App\Models\User $user, string $method = 'wechat'): array
+    {
+        if (!$link->isUsable()) {
+            throw new \RuntimeException(__('sales.link_closed'));
+        }
+        $quote = $link->quote;
+        if ($quote->isExpired()) {
+            throw new \RuntimeException(__('sales.quote_expired'));
+        }
+
+        // 防止同一链接重复下单：已有待支付订单直接复用
+        $existing = Order::where('purchase_link_id', $link->id)->where('status', 'pending')->latest()->first();
+        if ($existing) {
+            $result = $this->initiateGatewayPayment($existing, $existing->payment_method ?: $method);
+            return ['order' => $existing, 'checkout_url' => $result['checkout_url'], 'session_id' => $result['session_id']];
+        }
+        if (Order::where('purchase_link_id', $link->id)->where('status', 'paid')->exists()) {
+            throw new \RuntimeException(__('sales.link_closed'));
+        }
+
+        if (!$link->customer_user_id) {
+            $link->update(['customer_user_id' => $user->id]);
+        }
+
+        $product = $quote->product;
+        $amount = $quote->total();
+        if ($amount <= 0) {
+            throw new \RuntimeException(__('sales.quote_invalid_amount'));
+        }
+
+        $order = Order::create([
+            'tenant_id' => $product->tenant_id,
+            'product_id' => $product->id,
+            'user_id' => $user->id,
+            'referred_by' => null,
+            'sales_channel' => 'professional',
+            'sales_quote_id' => $quote->id,
+            'purchase_link_id' => $link->id,
+            'affiliate_rate_snapshot' => $this->commission->buildRateSnapshot($product->tenant),
+            'amount' => $amount,
+            'status' => 'pending',
+            'payment_method' => $method,
+            'tier_months' => $quote->license_months,
+            'tier_label' => __('sales.quote_order_label'),
+        ]);
+
+        $result = $this->initiateGatewayPayment($order, $method);
+
+        return [
+            'order' => $order,
+            'checkout_url' => $result['checkout_url'],
+            'session_id' => $result['session_id'],
+        ];
+    }
+
+    /**
+     * 按支付方式发起网关支付（普通订单与专属链接订单共用）。
+     */
+    protected function initiateGatewayPayment(Order $order, string $method): array
+    {
+        if ($method === 'simulated') {
+            abort_unless(app()->environment('local'), 403);
+            return ['checkout_url' => route('checkout.simulate', $order->id), 'session_id' => $order->id];
+        }
+
+        if ($method === 'wechat') {
+            if (!$this->wechat->isConfigured()) {
+                throw new \RuntimeException('WeChat Pay is not configured. Please contact the administrator.');
+            }
+            $result = $this->wechat->createNativeOrder($order);
+            return ['checkout_url' => $result['code_url'], 'session_id' => $order->id];
+        }
+
+        if ($method === 'alipay') {
+            if (!$this->alipay->isConfigured()) {
+                throw new \RuntimeException('Alipay is not configured. Please contact the administrator.');
+            }
+            $userAgent = request()->userAgent() ?? '';
+            $isMobile = (bool) preg_match('/Mobile|Android|iPhone|iPad|iPod/i', $userAgent);
+            $url = $isMobile ? $this->alipay->createWapPay($order) : $this->alipay->createPagePay($order);
+            return ['checkout_url' => $url, 'session_id' => $order->id];
+        }
+
+        if (!$this->stripe->isConfigured()) {
+            throw new \RuntimeException('Stripe payment is not configured. Please contact the administrator.');
+        }
+        $session = $this->stripe->createCheckoutSession($order, $order->tenant);
+        return ['checkout_url' => $session['url'], 'session_id' => $session['id']];
     }
 
     /**

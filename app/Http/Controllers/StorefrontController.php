@@ -25,7 +25,8 @@ class StorefrontController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Product::published()->with(['tenant', 'category']);
+        // 仅询价的高价值产品不在普通市场公开标价，进入专用市场
+        $query = Product::published()->where('sales_mode', '!=', 'professional')->with(['tenant', 'category']);
 
         // Category filter
         if ($category = $request->input('category')) {
@@ -74,6 +75,11 @@ class StorefrontController extends Controller
                 }]);
             }, 'versions'])
             ->firstOrFail();
+
+        // 仅询价的高价值产品不公开标价，跳转到专用市场
+        if ($product->isInquiryOnly()) {
+            return redirect()->route('pro-market.show', $product->slug);
+        }
 
         // Track view
         $this->trackView($product, $request);

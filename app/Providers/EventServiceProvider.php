@@ -23,6 +23,7 @@ class EventServiceProvider extends ServiceProvider
         OrderPaid::class => [
             GenerateLicenseListener::class,
             CalculateCommissionListener::class,
+            \App\Listeners\ProcessProfessionalSaleListener::class,
             UpdateProductStatsListener::class,
             RecordCommissionRevenueListener::class,
         ],

@@ -660,3 +660,73 @@ php artisan event:cache    # 事件缓存
 | **Artisan 命令**  | 12 个 |
 | **API 端点**      | ~80+ |
 | **Docker 容器**   | 7 个  |
+
+---
+
+## 十九、推广联盟 v2 与高价值产品专业销售体系（2026-12-17）
+
+### 19.1 推广联盟 v2（优化）
+
+**分账规则（核心变更）**
+- 平台基础服务费与推广佣金池分开计算；佣金池出自开发者份额，不叠加在平台收入之上。
+- 佣金池比例 `affiliate_pool_rate`（默认 10%），两级分配 `affiliate_level1_share` / `affiliate_level2_share`（默认 70/30，合计必须 100，后台保存时校验）。
+- 无上级时直接推广者获得佣金池 100%；自推自买不计佣；产品级开关 `products.affiliate_enabled` + 全局开关 `affiliate_enabled`。
+- 订单创建时固化费率快照 `orders.affiliate_rate_snapshot`（平台费率/池比例/两级比例/确认期/Cookie 天数），成交后按快照计算，费率调整不追溯。
+
+**两级关系**
+- `users.affiliate_parent_id` 唯一上级；注册时读取推广 Cookie 绑定，登录用户首次有效触点也可绑定（`AffiliateRelationshipService::bindParent`，行锁 + 防循环）。
+- 建立后不可自行更换；后台用户列表「纠正推广上级」操作留痕 `affiliate_relationship_logs`，不追溯历史订单佣金。
+- 专业销售人员（资格 trial/active）不参与推广上下级体系（双向隔离）。
+
+**佣金账户与提现闭环**
+- 用户四态账户：`affiliate_pending`（待确认）→ `affiliate_balance`（可提现）→ `affiliate_frozen`（提现冻结）→ `affiliate_withdrawn`（累计已提现）。
+- 确认期 `affiliate_confirm_days`（默认 7 天），命令 `affiliate:confirm-commissions`（每小时）将到期佣金转入可提现余额。
+- 提现：申请冻结（行锁防并发/防重复，存在处理中申请即拒绝）→ 后台审核 → 登记真实付款流水号+凭证 → 扣冻结计已提现；拒绝/失败/撤销释放冻结。`AffiliateWithdrawalService` + `affiliate_withdrawals` 表。
+- 退款冲回：`CommissionService::reverseForOrder` 保留佣金记录标记 `reversed`（不物理删除），按状态冲回待确认/可提现余额，开发者余额同步扣回。
+- 开发者另保留「内部划转」到开发者账户余额（`affiliate/transfer`）。
+
+**归因与统计**
+- `TrackAffiliateReferral`：?ref= 最后有效触点覆盖 Cookie；脱敏访问记录 `affiliate_referral_visits`。
+- 推广中心：访问/成交客户/成交订单/成交金额、两级团队、四态佣金、提现记录、规则展示。
+
+**后台**
+- 设置页「推广联盟」标签：全局开关、池比例、两级比例、确认期、Cookie、最低提现。
+- `AffiliateWithdrawalResource`（审核/登记付款/拒绝/失败）、佣金列表含两级/池/状态列、用户列表含上级纠正与资格暂停。
+
+### 19.2 高价值产品专业销售体系（新增）
+
+**产品与市场**
+- `products.sales_mode`：normal / professional（仅询价、不公开标价）/ both；`business_type`：开发者授权/平台经营/站外采购。
+- 专用市场 `/pro-market`；professional 产品普通详情页 302 至专用市场，普通市场列表不展示。
+
+**资格与授权**
+- `sales_profiles`：申请（真实姓名/电话/经历/资源/合规承诺）→ 后台审核 pending/trial/active/suspended/revoked + 等级。
+- `sales_authorizations`：产品×销售多对多授权，含区域/行业范围、有效期、报价权限与上下限、全部需审批开关、链接权限、收益规则（percent/fixed）、结算观察期天数。
+
+**询价与接待锁定**
+- `InquiryBotService`：按产品类型分步收集需求（必要字段：称呼/联系方式/使用场景），齐全后通知全部有效授权销售；机器人回复不构成锁定。
+- 首条有效人工消息原子锁定：`UPDATE sales_inquiries SET assigned... WHERE id=? AND assigned_sales_profile_id IS NULL`，数据库保证仅一人胜出；他人仅见通用提示（不泄露接待人身份/联系方式/聊天/报价）；未接待授权销售仅见脱敏摘要。
+- 跟进时限 `sales_follow_up_hours`（默认 48h）提醒、`sales_follow_up_review_hours`（默认 120h）转平台复核；客户无回应不自动取消接待权；主动放弃/平台转交均留痕 `sales_activity_logs`。
+
+**报价与专属链接**
+- `sales_quotes` + `sales_quote_versions`（追加式版本历史）；权限区间内自动生效，超出或 requires_approval 必须平台审批；报价固化分账规则 `revenue_snapshot`。
+- 流程：创建→审批→发送→客户确认→生成链接；`sales_purchase_links` 64 位随机令牌、有效期、撤销、新链接自动撤销旧链接。
+- `/buy/{token}` 展示报价快照金额（客户端不可改），支持指定客户身份绑定；成交/撤销/过期自动关闭，仅保留关闭提示。
+
+**成交与结算**
+- `ProcessProfessionalSaleListener`（OrderPaid）：关闭链接、报价/询价 won、生成不可变 `sales_transaction_snapshots`（模型层禁止 update/delete）、按观察期生成 `sales_settlements`。
+- 分账：平台费（快照费率）→ 销售收益（报价固化规则，封顶开发者毛收入）→ 开发者余额；专业订单绝不产生推广佣金。
+- 命令：`sales:settlements-release`（观察期释放）、`sales:expire-links`（链接/报价过期）、`sales:follow-up-check`（跟进检查）。
+- 退款：结算转 exception，佣金标记冲回，快照依法保留。
+
+**工作台与纪律**
+- `/sales` 工作台（移动端友好）：新询价/洽谈/已报价/成交分栏、收益三态、结算列表、违规申诉。
+- `sales_violations`：证据认定→警告/暂停询价/暂停/取消资格，支持申诉复核。
+
+**后台资源**：SalesProfile / SalesAuthorization / SalesInquiry / SalesQuote / SalesPurchaseLink / SalesSettlement / SalesViolation（导航组「专业销售」），设置页含跟进时限参数。
+
+### 19.3 测试
+
+- `phpunit.xml` + `tests/`（33 用例）：两级分账/快照不追溯/确认期/退款冲回、提现冻结与并发防护、接待原子锁定/报价审批/链接生命周期/快照不可变/观察期释放/体系隔离、前后台页面冒烟。
+- 测试库：独立容器 `licenseos-test-db`（mariadb:11，127.0.0.1:3307，库 licenseos_test），运行 `php vendor/bin/phpunit`。
+- 生产部署：`php artisan migrate` 应用 `2026_12_17_000001/000002` 两个迁移；调度器已注册 4 个新命令。

@@ -47,6 +47,42 @@ Route::get('/marketplace/category/{slug}', [StorefrontController::class, 'catego
 Route::get('/products/{slug}', [StorefrontController::class, 'show'])->name('product.show');
 Route::get('/sitemap.xml', [StorefrontController::class, 'sitemap'])->name('sitemap');
 
+// === 高价值产品专用市场（询价模式，不公开标价） ===
+Route::get('/pro-market', [\App\Http\Controllers\ProMarketController::class, 'index'])->name('pro-market.index');
+Route::get('/pro-market/{slug}', [\App\Http\Controllers\ProMarketController::class, 'show'])->name('pro-market.show');
+Route::post('/pro-market/{slug}/inquiry', [\App\Http\Controllers\ProMarketController::class, 'startInquiry'])
+    ->middleware(['auth', 'credential.guard'])->name('pro-market.inquiry');
+
+// === 客户询价会话 ===
+Route::middleware(['auth', 'credential.guard'])->prefix('inquiries')->group(function () {
+    Route::get('/{id}', [\App\Http\Controllers\InquiryChatController::class, 'show'])->name('inquiries.chat');
+    Route::post('/{id}/reply', [\App\Http\Controllers\InquiryChatController::class, 'reply'])->name('inquiries.reply');
+    Route::get('/{id}/poll', [\App\Http\Controllers\InquiryChatController::class, 'poll'])->name('inquiries.poll');
+    Route::post('/{id}/quotes/{quote}/accept', [\App\Http\Controllers\InquiryChatController::class, 'acceptQuote'])->name('inquiries.quote.accept');
+});
+
+// === 专业销售工作台（独立于推广联盟） ===
+Route::middleware(['auth', 'credential.guard'])->prefix('sales')->group(function () {
+    Route::get('/apply', [\App\Http\Controllers\SalesWorkbenchController::class, 'applyForm'])->name('sales.apply');
+    Route::post('/apply', [\App\Http\Controllers\SalesWorkbenchController::class, 'apply'])->name('sales.apply.store');
+    Route::get('/', [\App\Http\Controllers\SalesWorkbenchController::class, 'dashboard'])->name('sales.dashboard');
+    Route::get('/settlements', [\App\Http\Controllers\SalesWorkbenchController::class, 'settlements'])->name('sales.settlements');
+    Route::get('/inquiries/{id}', [\App\Http\Controllers\SalesWorkbenchController::class, 'inquiry'])->name('sales.inquiry');
+    Route::post('/inquiries/{id}/message', [\App\Http\Controllers\SalesWorkbenchController::class, 'sendMessage'])->name('sales.message');
+    Route::get('/inquiries/{id}/poll', [\App\Http\Controllers\SalesWorkbenchController::class, 'poll'])->name('sales.poll');
+    Route::post('/inquiries/{id}/quotes', [\App\Http\Controllers\SalesWorkbenchController::class, 'storeQuote'])->name('sales.quote.store');
+    Route::post('/inquiries/{id}/quotes/{quote}/send', [\App\Http\Controllers\SalesWorkbenchController::class, 'sendQuote'])->name('sales.quote.send');
+    Route::post('/inquiries/{id}/quotes/{quote}/link', [\App\Http\Controllers\SalesWorkbenchController::class, 'createLink'])->name('sales.link.create');
+    Route::post('/inquiries/{id}/links/{link}/revoke', [\App\Http\Controllers\SalesWorkbenchController::class, 'revokeLink'])->name('sales.link.revoke');
+    Route::post('/inquiries/{id}/abandon', [\App\Http\Controllers\SalesWorkbenchController::class, 'abandon'])->name('sales.abandon');
+    Route::post('/violations/{violation}/appeal', [\App\Http\Controllers\SalesWorkbenchController::class, 'appeal'])->name('sales.appeal');
+});
+
+// === 专属购买链接（不可预测令牌入口） ===
+Route::get('/buy/{token}', [\App\Http\Controllers\PurchaseLinkController::class, 'show'])->name('buy.link');
+Route::post('/buy/{token}/pay', [\App\Http\Controllers\PurchaseLinkController::class, 'pay'])
+    ->middleware(['auth', 'credential.guard', 'throttle:10,10'])->name('buy.pay');
+
 // Health check (used by Docker/Nginx/load balancer)
 Route::get('/health', function () {
     $checks = [
@@ -216,6 +252,17 @@ Route::middleware(['auth', 'credential.guard', 'throttle:5,10'])->group(function
     Route::get('/checkout/cancel', [CheckoutController::class, 'cancel'])->name('checkout.cancel');
     Route::post('/checkout/direct', [CheckoutController::class, 'create'])->name('checkout.direct');
     Route::get('/checkout/status/{orderId}', [CheckoutController::class, 'status'])->name('checkout.status');
+
+    // 本地演示模拟支付：仅 local 环境注册，生产环境不存在此路由
+    if (app()->environment('local')) {
+        Route::match(['get', 'post'], '/checkout/simulate/{orderId}', function (int $orderId, \App\Services\PaymentService $payment) {
+            $order = \App\Models\Order::findOrFail($orderId);
+            abort_unless($order->user_id === auth()->id() || auth()->user()->isSuperAdmin(), 403);
+            abort_unless($order->status === 'pending', 404);
+            $payment->handleSimulatedPayment($order->id);
+            return redirect()->route('checkout.success', ['session_id' => $order->id]);
+        })->middleware(['auth', 'credential.guard'])->name('checkout.simulate');
+    }
 });
 
 // === Payment Webhooks (no auth, called by payment providers) ===
@@ -287,6 +334,8 @@ Route::prefix('affiliate')->middleware(['auth', 'credential.guard'])->group(func
     Route::get('/', [AffiliateController::class, 'index'])->name('affiliate.index');
     Route::post('/regenerate', [AffiliateController::class, 'regenerateCode'])->name('affiliate.regenerate');
     Route::post('/withdraw', [AffiliateController::class, 'withdraw'])->name('affiliate.withdraw');
+    Route::post('/withdraw/{id}/cancel', [AffiliateController::class, 'cancelWithdrawal'])->name('affiliate.withdraw.cancel');
+    Route::post('/transfer', [AffiliateController::class, 'transferToTenant'])->name('affiliate.transfer');
 });
 
 // Public info pages

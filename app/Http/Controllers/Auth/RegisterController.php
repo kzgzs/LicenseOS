@@ -63,6 +63,16 @@ class RegisterController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
+        // 注册时通过推广 Cookie 绑定唯一上级（两级推广关系）
+        $referrerId = (int) $request->cookie('affiliate_ref', 0);
+        if ($referrerId && $referrerId !== $user->id) {
+            $referrer = User::find($referrerId);
+            if ($referrer) {
+                app(\App\Services\AffiliateRelationshipService::class)
+                    ->bindParent($user, $referrer, null, '注册时推广链接绑定');
+            }
+        }
+
         // Store credential fingerprint for CredentialGuard middleware
         $request->session()->put('credential_fingerprint', hash('sha256', $user->email . '|' . $user->getAuthPassword()));
 

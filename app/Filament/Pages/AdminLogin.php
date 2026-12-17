@@ -22,7 +22,7 @@ class AdminLogin extends BaseLogin
                     ->required()
                     ->maxLength(5)
                     ->helperText(new HtmlString(
-                        '<img src="' . route('captcha.generate') . '" id="admin-captcha-img" class="inline-block h-8 rounded cursor-pointer mt-1 border align-middle" onclick="this.src=\'' . route('captcha.generate') . '?t=\'+Date.now()" title="Click to refresh">'
+                        '<img src="' . route('captcha.generate') . '" id="admin-captcha-img" class="inline-block h-12 rounded cursor-pointer mt-1 border align-middle" onclick="this.src=\'' . route('captcha.generate') . '?t=\'+Date.now()" title="Click to refresh">'
                     )),
             ]);
     }

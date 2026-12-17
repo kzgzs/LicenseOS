@@ -17,6 +17,8 @@ class User extends Authenticatable
         'tier', 'developer_level', 'platform_tier_id', 'is_member',
         'membership_expires_at', 'enterprise_account_id', 'affiliate_code',
         'affiliate_balance', 'affiliate_total_earned', 'affiliate_total_referrals',
+        'affiliate_parent_id', 'affiliate_pending', 'affiliate_frozen',
+        'affiliate_withdrawn', 'affiliate_status',
         // V4: Global enterprise fields
         'locale', 'country_code', 'vat_id', 'timezone',
         // WeChat Open Platform
@@ -77,6 +79,18 @@ class User extends Authenticatable
     // Affiliate
     public function affiliateCommissions() { return $this->hasMany(Commission::class, 'affiliate_user_id'); }
     public function referredOrders() { return $this->hasMany(Order::class, 'referred_by'); }
+    public function affiliateParent() { return $this->belongsTo(User::class, 'affiliate_parent_id'); }
+    public function affiliateChildren() { return $this->hasMany(User::class, 'affiliate_parent_id'); }
+    public function affiliateWithdrawals() { return $this->hasMany(AffiliateWithdrawal::class); }
+    public function salesProfile() { return $this->hasOne(SalesProfile::class); }
+
+    public function isAffiliateActive(): bool { return ($this->affiliate_status ?? 'active') === 'active'; }
+
+    /** 是否为可开展业务的专业销售人员（与推广上下级体系隔离） */
+    public function isProfessionalSales(): bool
+    {
+        return $this->salesProfile && $this->salesProfile->isActive();
+    }
 
     public function getAffiliateLink(): string
     {

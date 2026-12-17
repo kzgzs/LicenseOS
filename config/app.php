@@ -2,6 +2,9 @@
 
 return [
     'name' => env('APP_NAME', 'Digital Platform'),
+
+    // 当前系统版本号（前后台品牌区展示）
+    'version' => env('APP_VERSION', 'V7'),
     'env' => env('APP_ENV', 'production'),
     'debug' => (bool) env('APP_DEBUG', false),
     'url' => env('APP_URL', 'http://localhost'),

@@ -10,6 +10,7 @@ class CaptchaController extends Controller
     /**
      * Generate a captcha image with random alphanumeric characters.
      * Stores the code in session('captcha_code') for validation.
+     * 字符使用内置点阵字体放大绘制，无需 TTF 依赖，任何服务器均可用。
      */
     public function generate(): Response
     {
@@ -23,35 +24,39 @@ class CaptchaController extends Controller
         // Store lowercase for case-insensitive comparison
         session(['captcha_code' => strtolower($code)]);
 
-        // Generate image
-        $width = 140;
-        $height = 48;
+        $width = 200;
+        $height = 64;
         $image = imagecreatetruecolor($width, $height);
 
-        // Background
-        $bg = imagecolorallocate($image, 245, 245, 245);
+        $bg = imagecolorallocate($image, 248, 249, 250);
         imagefilledrectangle($image, 0, 0, $width - 1, $height - 1, $bg);
 
-        // Noise lines
-        for ($i = 0; $i < 6; $i++) {
-            $lineColor = imagecolorallocate($image, random_int(150, 220), random_int(150, 220), random_int(150, 220));
+        // 轻度干扰线
+        for ($i = 0; $i < 4; $i++) {
+            $lineColor = imagecolorallocate($image, random_int(170, 220), random_int(170, 220), random_int(170, 220));
             imageline($image, random_int(0, $width), random_int(0, $height), random_int(0, $width), random_int(0, $height), $lineColor);
         }
 
-        // Noise dots
-        for ($i = 0; $i < 80; $i++) {
-            $dotColor = imagecolorallocate($image, random_int(180, 240), random_int(180, 240), random_int(180, 240));
-            imagesetpixel($image, random_int(0, $width), random_int(0, $height), $dotColor);
+        // 大号字符：内置 5 号字体（9x15）放大到 26x42，清晰易读
+        $charW = 26;
+        $charH = 42;
+        $x = 10;
+        for ($i = 0; $i < $length; $i++) {
+            $tile = imagecreatetruecolor(9, 15);
+            $tileBg = imagecolorallocate($tile, 248, 249, 250);
+            imagefilledrectangle($tile, 0, 0, 8, 14, $tileBg);
+            $tileFg = imagecolorallocate($tile, random_int(15, 90), random_int(15, 90), random_int(15, 90));
+            imagestring($tile, 5, 0, 0, $code[$i], $tileFg);
+            $y = random_int(6, 14);
+            imagecopyresampled($image, $tile, $x, $y, 0, 0, $charW, $charH, 9, 15);
+            imagedestroy($tile);
+            $x += 38;
         }
 
-        // Draw characters
-        $x = 12;
-        for ($i = 0; $i < $length; $i++) {
-            $fontSize = random_int(4, 6);
-            $textColor = imagecolorallocate($image, random_int(20, 100), random_int(20, 100), random_int(20, 100));
-            $char = $code[$i];
-            imagestring($image, $fontSize, $x, random_int(6, 16), $char, $textColor);
-            $x += random_int(20, 26);
+        // 少量噪点
+        for ($i = 0; $i < 60; $i++) {
+            $dotColor = imagecolorallocate($image, random_int(180, 235), random_int(180, 235), random_int(180, 235));
+            imagesetpixel($image, random_int(0, $width), random_int(0, $height), $dotColor);
         }
 
         ob_start();

@@ -96,7 +96,7 @@ Route::prefix('v3')->group(function () {
     Route::get('/products/{slug}/reviews', [ReviewController::class, 'index']);
 
     // Coupons
-    Route::post('/coupons/validate', [CouponController::class, 'validate']);
+    Route::post('/coupons/validate', [CouponController::class, 'validateCoupon']);
     Route::get('/coupons/available', [CouponController::class, 'available']);
 });
 

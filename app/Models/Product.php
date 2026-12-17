@@ -35,6 +35,7 @@ class Product extends Model
     protected $fillable = [
         'tenant_id', 'name', 'slug', 'type',
         'price', 'pricing_tiers', 'version', 'status', 'description',
+        'sales_mode', 'affiliate_enabled', 'business_type',
         'downloads', 'rating', 'tags', 'category_id',
         'screenshots', 'short_description', 'installation', 'faq', 'readme_raw', 'readme_sections', 'featured', 'reviews_enabled', 'cover_image',
         'banner_url', 'banner_url_2x', 'icon_url', 'icon_url_2x',
@@ -65,6 +66,7 @@ class Product extends Model
         'ecosystem_score' => 'decimal:2',
         'pricing_tiers' => 'array',
         'readme_sections' => 'array',
+        'affiliate_enabled' => 'boolean',
     ];
 
     public function tenant() { return $this->belongsTo(Tenant::class); }
@@ -79,6 +81,21 @@ class Product extends Model
     public function ads() { return $this->hasMany(Ad::class); }
 
     public function scopePublished($query) { return $query->where('status', 'published'); }
+    public function scopeProMarket($query) { return $query->whereIn('sales_mode', ['professional', 'both']); }
+
+    /** 是否进入高价值专业销售市场（询价模式） */
+    public function isProfessionalSale(): bool
+    {
+        return in_array($this->sales_mode, ['professional', 'both'], true);
+    }
+
+    /** 是否仅询价、不公开标价 */
+    public function isInquiryOnly(): bool
+    {
+        return $this->sales_mode === 'professional';
+    }
+
+    public function salesAuthorizations() { return $this->hasMany(SalesAuthorization::class); }
     public function scopeFeatured($query) { return $query->where('featured', true); }
     public function scopeInCategory($query, $categoryId) { return $query->where('category_id', $categoryId); }
     public function scopeMostViewed($query) { return $query->orderByDesc('views'); }

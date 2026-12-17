@@ -91,6 +91,27 @@ class ProductResource extends Resource
                                     'archived' => __('admin.product.opt.archived'),
                                 ])
                                 ->default('draft'),
+                            Forms\Components\Select::make('sales_mode')
+                                ->label(__('销售模式'))
+                                ->options([
+                                    'normal' => __('普通公开销售'),
+                                    'professional' => __('专业销售（仅询价，不公开标价）'),
+                                    'both' => __('普通销售+专业销售'),
+                                ])
+                                ->default('normal')
+                                ->helperText(__('高价值产品建议选择专业销售模式，进入专用市场由授权销售人员报价成交')),
+                            Forms\Components\Select::make('business_type')
+                                ->label(__('经营类型'))
+                                ->options([
+                                    'developer_authorized' => __('开发者授权经营'),
+                                    'platform_operated' => __('平台经营'),
+                                    'external_procured' => __('站外采购销售'),
+                                ])
+                                ->default('developer_authorized'),
+                            Forms\Components\Toggle::make('affiliate_enabled')
+                                ->label(__('允许普通推广佣金'))
+                                ->default(true)
+                                ->helperText(__('关闭后该产品订单不产生普通推广佣金；专业销售收益不受此开关影响')),
                             Forms\Components\TextInput::make('price')->numeric()
                                 ->label(__('admin.product.price'))
                                 ->prefix(SiteSetting::get('currency_symbol', '¥'))->default(0)

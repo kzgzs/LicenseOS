@@ -167,6 +167,16 @@ class UserResource extends Resource
                         default => 'gray',
                     })
                     ->default('-'),
+                Tables\Columns\TextColumn::make('affiliateParent.name')
+                    ->label(__('推广上级'))
+                    ->placeholder('-')
+                    ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('affiliate_status')
+                    ->label(__('推广资格'))
+                    ->badge()
+                    ->formatStateUsing(fn (?string $state): string => $state === 'suspended' ? __('已暂停') : __('正常'))
+                    ->color(fn (?string $state): string => $state === 'suspended' ? 'danger' : 'success')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('created_at')->label(__('admin.common.created_at'))
                     ->dateTime()
                     ->sortable(),
@@ -183,6 +193,29 @@ class UserResource extends Resource
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
+                Tables\Actions\Action::make('correct_affiliate_parent')
+                    ->label(__('纠正推广上级'))
+                    ->icon('heroicon-o-user-group')
+                    ->form([
+                        Forms\Components\Select::make('affiliate_parent_id')
+                            ->label(__('新上级（留空为解除）'))
+                            ->options(User::whereNotNull('affiliate_code')->pluck('name', 'id'))
+                            ->searchable(),
+                        Forms\Components\Textarea::make('reason')
+                            ->label(__('纠错原因（必填，留痕审计，不追溯历史订单佣金）'))
+                            ->required()->rows(2),
+                    ])
+                    ->action(function (User $record, array $data) {
+                        $newParent = !empty($data['affiliate_parent_id']) ? User::find($data['affiliate_parent_id']) : null;
+                        app(\App\Services\AffiliateRelationshipService::class)
+                            ->correctParent(auth()->user(), $record, $newParent, $data['reason']);
+                    }),
+                Tables\Actions\Action::make('toggle_affiliate_status')
+                    ->label(fn (User $record): string => $record->affiliate_status === 'suspended' ? __('恢复推广资格') : __('暂停推广资格'))
+                    ->requiresConfirmation()
+                    ->action(fn (User $record) => $record->update([
+                        'affiliate_status' => $record->affiliate_status === 'suspended' ? 'active' : 'suspended',
+                    ])),
                 Tables\Actions\DeleteAction::make()
                     ->hidden(fn (User $record): bool => $record->id === 1 || $record->role === 'super_admin'),
             ])
