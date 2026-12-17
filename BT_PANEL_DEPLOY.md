@@ -171,8 +171,9 @@ cd /www/wwwroot/你的站点目录
 
 - 只执行迁移文件（加新表、新字段），**不碰任何现有数据、账号、密码、站点设置**。
 - 幂等安全：重复执行自动跳过已完成迁移；历史上执行了一半的迁移遇到 `Duplicate column` / `already exists` 会自动记录并跳过，继续后续迁移。
-- 顺带自动创建 `public/storage` 存储链接（已存在则不动）。
+- 启动前自动清理过期的 `bootstrap/cache` 缓存（修复旧包清单导致的 `Class ... not found`），顺带自动创建 `public/storage` 存储链接（已存在则不动）。
 - 中途报错修复后直接重跑即可，无需手工修补数据库。
+- 命令行若出现 `Module "mbstring" is already loaded` 警告：宝塔重复加载扩展所致，无害，忽略即可。
 
 ---
 
@@ -432,6 +433,8 @@ COMPOSER_ALLOW_SUPERUSER=1 /www/server/php/83/bin/php -d memory_limit=512M -d op
 | 后台按钮 SVG 图标持续旋转         | `FilamentServiceProvider.php` 中的 CSS renderHook 未部署 → 上传更新文件                        |
 | Livewire 405 错误         | 伪静态规则含 `$uri/` → 删除 `$uri/`，见第九章                                                    |
 | 迁移报 Duplicate column    | `deploy/migrate.php` 会自动记录并跳过，重跑即可                                                                 |
+| 升级报 `Class "NunoMaduro\Collision\..." not found` | 旧包清单缓存引用了已卸载的 dev 包 → 新版 deploy 脚本启动前自动清理 `bootstrap/cache`，更新脚本后重跑即可；应急可手动 `rm -f bootstrap/cache/*.php` |
+| 命令行出现 `Module "mbstring" is already loaded` 警告 | 宝塔 PHP 重复加载扩展所致，**无害警告**，不影响执行，可忽略 |
 
 ---
 

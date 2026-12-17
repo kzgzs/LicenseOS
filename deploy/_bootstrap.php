@@ -73,6 +73,14 @@ function deploy_bootstrap(): array
         }
     }
 
+    // 前置：清理过期的框架引导缓存。
+    // 旧的 packages.php/services.php 可能仍引用已卸载的 dev 包
+    // （如 nunomaduro/collision），导致 "Class ... not found" 启动失败。
+    // 这些缓存均可自动重建，删除安全。
+    foreach (glob($base . '/bootstrap/cache/*.php') as $f) {
+        @unlink($f);
+    }
+
     $env = deploy_read_env($base);
 
     // 前置：用 raw PDO 预建数据库缓存表（缓存走 database 时必需；走 Redis/文件时无害）
@@ -98,7 +106,7 @@ function deploy_bootstrap(): array
         $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     } catch (Throwable $e) {
         fwrite(STDERR, '[错误] 应用启动失败：' . $e->getMessage() . "\n");
-        fwrite(STDERR, "排查建议：\n  1) 命令加 -d opcache.jit=disable 重试；\n  2) 确认 .env 已配置且 APP_KEY 已生成；\n  3) 确认 storage 与 bootstrap/cache 可写（所有者 www，权限 775）；\n  4) Composer 安装须带 --no-scripts，必要时删除 vendor 重装。\n");
+        fwrite(STDERR, "排查建议：\n  1) 命令加 -d opcache.jit=disable 重试；\n  2) 确认 .env 已配置且 APP_KEY 已生成；\n  3) 确认 storage 与 bootstrap/cache 可写（所有者 www，权限 775）；\n  4) Composer 安装须带 --no-scripts，必要时删除 vendor 重装；\n  5) 报 Class ... not found：多为旧包清单缓存或 vendor 不完整，本脚本已自动清理 bootstrap/cache，仍报错请删除 vendor 后按第五章重装。\n");
         exit(1);
     }
 
