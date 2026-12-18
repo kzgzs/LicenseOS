@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Services;
 
@@ -111,6 +116,11 @@ class LicenseService
             return ['status' => 'invalid', 'message' => 'License key not found.'];
         }
 
+        // 篡改作废是永久性的：重新激活不能复活，只能管理员人工解封
+        if ($license->is_tampered) {
+            return ['status' => 'tampered', 'message' => '许可证因检测到篡改已被永久作废，请联系平台管理员申诉。'];
+        }
+
         if ($license->status !== 'active') {
             return ['status' => 'inactive', 'message' => 'License is ' . $license->status . '.'];
         }
@@ -126,12 +136,10 @@ class LicenseService
             ->first();
 
         if ($existingActivation) {
-            // Re-activation resets tamper flag — if still tampered, IntegrityController will re-mark
+            // 注意：不再重置篡改标记——作废只能由管理员 unburn 解除
             $existingActivation->update([
                 'last_check'    => now(),
                 'ip'            => $ip,
-                'is_tampered'   => false,
-                'tampered_at'   => null,
             ]);
 
             return [
@@ -181,8 +189,8 @@ class LicenseService
             $license->update(['status' => 'expired']);
         }
 
-        // 实时查询激活记录的篡改状态（任意一条激活记录被标记即为篡改）
-        $isTampered = Activation::where('license_id', $license->id)
+        // 实时查询篡改状态：证书级作废或任意激活记录被标记即为篡改
+        $isTampered = (bool) $license->is_tampered || Activation::where('license_id', $license->id)
             ->where('is_tampered', true)
             ->exists();
 
@@ -198,6 +206,26 @@ class LicenseService
                 : null,
             'site_name'      => SiteSetting::get('site_name', 'LicenseOS'),
         ];
+    }
+
+    /**
+     * 管理员申诉解封：清除证书与激活记录的作废标记，
+     * 并把该证书关联的域名/站点指纹移出黑名单。
+     */
+    public function unburn(License $license): void
+    {
+        $activations = Activation::where('license_id', $license->id)->get();
+        $domains = $activations->pluck('domain')->filter()->values()->all();
+        $fingerprints = $activations->pluck('fingerprint')->filter()->values()->all();
+
+        $license->update(['is_tampered' => false, 'tampered_at' => null]);
+        Activation::where('license_id', $license->id)->update(['is_tampered' => false, 'tampered_at' => null]);
+
+        foreach (['blacklisted_domains' => $domains, 'blacklisted_fingerprints' => $fingerprints] as $key => $items) {
+            $list = json_decode((string) SiteSetting::get($key, '[]'), true) ?: [];
+            $list = array_values(array_diff($list, $items));
+            SiteSetting::set($key, json_encode($list));
+        }
     }
 
     /**

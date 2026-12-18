@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Filament\Resources;
 
@@ -542,7 +547,7 @@ class ProductResource extends Resource
             $apiKey = $tenant?->apiKeys()->where('active', true)->first()?->key ?? '';
             if (!$apiKey) return ['ok' => false, 'msg' => __('租户 API 密钥缺失，无法注入')];
             $injector = app(\App\Services\LicenseProtectionInjector::class);
-            $injector->inject($temp, $apiUrl, $apiKey, $record->slug, $record->type);
+            $injector->inject($temp, $apiUrl, $apiKey, $record->slug, $record->type, $record->version ?? '1.0.0');
             $ver = $injector->verifyInjection($temp);
             if ($ver['status'] !== 'success') return ['ok' => false, 'msg' => __('注入校验失败') . ': ' . ($ver['reason'] ?? '')];
             $inj = new \Illuminate\Http\UploadedFile($temp, 'injected.zip', 'application/zip', null, true);

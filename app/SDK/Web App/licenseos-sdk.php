@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 /**
  * LicenseOS Web App SDK v1.0（PHP Web App 通用适配，可扩展）
  *
@@ -59,6 +64,18 @@ if (!function_exists('licenseos_webapp_boot')) {
         @file_put_contents(licenseos_webapp_state_path(), json_encode($s, JSON_UNESCAPED_UNICODE));
     }
 
+    /** 站点指纹：主机名 + 一次性安装标识（独立文件，激活重置状态也不变） */
+    function licenseos_webapp_fingerprint(): string
+    {
+        $p = __DIR__ . '/.licenseos_install_id';
+        $id = is_file($p) ? trim((string) file_get_contents($p)) : '';
+        if ($id === '') {
+            $id = bin2hex(random_bytes(12));
+            @file_put_contents($p, $id);
+        }
+        return md5(($_SERVER['HTTP_HOST'] ?? 'localhost') . '|' . $id);
+    }
+
     function licenseos_webapp_api(string $path, array $data): array
     {
         $cfg = licenseos_webapp_cfg();
@@ -97,7 +114,46 @@ if (!function_exists('licenseos_webapp_boot')) {
             'api_key_hash' => hash('sha256', $cfg['api_key']),
             'license_key' => $state['key'] ?? '',
             'product_slug' => $cfg['slug'],
+            'fingerprint' => licenseos_webapp_fingerprint(),
         ]);
+    }
+
+    /** 检查平台是否有新版本（手动更新机制） */
+    function licenseos_webapp_check_update(): array
+    {
+        $cfg = licenseos_webapp_cfg();
+        $state = licenseos_webapp_state();
+        $url = rtrim($cfg['api_url'], '/') . '/update/check?' . http_build_query([
+            'product' => $cfg['slug'],
+            'version' => $cfg['version'] ?? '1.0.0',
+            'license_key' => $state['key'] ?? '',
+        ]);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['X-API-KEY: ' . $cfg['api_key']]]);
+        $body = curl_exec($ch);
+        curl_close($ch);
+        $r = json_decode((string) $body, true);
+        return is_array($r) ? $r : [];
+    }
+
+    /** 下载最新包并覆盖到应用根目录（授权状态文件不在包内，自动保留） */
+    function licenseos_webapp_apply_update(string $downloadUrl): string
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'losupd');
+        $fp = fopen($tmp, 'wb');
+        $ch = curl_init($downloadUrl);
+        curl_setopt_array($ch, [CURLOPT_FILE => $fp, CURLOPT_TIMEOUT => 300, CURLOPT_FOLLOWLOCATION => true]);
+        $ok = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        fclose($fp);
+        if (!$ok || $code !== 200) { @unlink($tmp); return '下载更新包失败（HTTP ' . $code . '），请检查授权是否有效。'; }
+        $zip = new ZipArchive();
+        if ($zip->open($tmp) !== true) { @unlink($tmp); return '更新包损坏，无法解压。'; }
+        $zip->extractTo(dirname(__DIR__, 2));
+        $zip->close();
+        @unlink($tmp);
+        return '';
     }
 
     /** 阶段界面：/licenseos 路由全页渲染 */
@@ -113,9 +169,10 @@ if (!function_exists('licenseos_webapp_boot')) {
                     'license_key' => trim($_POST['license_key']),
                     'domain' => $_SERVER['HTTP_HOST'] ?? 'localhost',
                     'product' => $cfg['slug'],
+                    'fingerprint' => licenseos_webapp_fingerprint(),
                 ]);
                 if (in_array($r['status'] ?? '', ['valid', 'active'], true)) {
-                    $c = licenseos_webapp_api('/license/check', ['license_key' => trim($_POST['license_key'])]);
+                    $c = licenseos_webapp_api('/license/check', ['license_key' => trim($_POST['license_key']), 'product' => $cfg['slug'], 'fingerprint' => licenseos_webapp_fingerprint()]);
                     licenseos_webapp_save_state([
                         'key' => trim($_POST['license_key']),
                         'domain' => $_SERVER['HTTP_HOST'] ?? 'localhost',
@@ -132,10 +189,18 @@ if (!function_exists('licenseos_webapp_boot')) {
                 licenseos_webapp_save_state([]);
                 $state = [];
                 $msg = '已停用';
+            } elseif ($action === 'update') {
+                $upd = licenseos_webapp_check_update();
+                if (!empty($upd['download_url']) && empty($upd['up_to_date'])) {
+                    $err = licenseos_webapp_apply_update($upd['download_url']);
+                    $msg = $err === '' ? '已更新到 v' . ($upd['latest_version'] ?? '') . '，请刷新页面。' : $err;
+                } else {
+                    $msg = '当前已是最新版本。';
+                }
             }
         }
         $key = $state['key'] ?? '';
-        $check = $key !== '' ? licenseos_webapp_api('/license/check', ['license_key' => $key, 'domain' => $state['domain'] ?? '']) : ['status' => 'inactive'];
+        $check = $key !== '' ? licenseos_webapp_api('/license/check', ['license_key' => $key, 'domain' => $state['domain'] ?? '', 'product' => $cfg['slug'], 'fingerprint' => licenseos_webapp_fingerprint()]) : ['status' => 'inactive'];
         $status = $check['status'] ?? 'inactive';
         $expires = $state['expires'] ?? ($check['expire_at'] ?? '');
         $daysLeft = $expires !== '' ? (int) floor((strtotime($expires) - time()) / 86400) : null;
@@ -157,6 +222,14 @@ if (!function_exists('licenseos_webapp_boot')) {
                 echo '<div class="bar warn">授权即将到期：仅剩 ' . $daysLeft . ' 天，请及时续费更换证书，避免功能冻结。</div><p><a class="btn" href="' . $renew . '" target="_blank">立即续费</a></p>';
             }
             echo '<form method="post" onsubmit="return confirm(\'确定停用许可证？\')"><input type="hidden" name="licenseos_action" value="deactivate"><button class="btn ghost" type="submit">停用</button></form>';
+            $upd = licenseos_webapp_check_update();
+            $curVer = $cfg['version'] ?? '1.0.0';
+            if (!empty($upd['latest_version']) && empty($upd['up_to_date'])) {
+                echo '<div class="bar warn">发现新版本 v' . htmlspecialchars($upd['latest_version']) . '（当前 v' . htmlspecialchars($curVer) . '）</div>';
+                echo '<form method="post" onsubmit="return confirm(\'确定立即更新到最新版本？将覆盖产品文件，授权状态保留。\')"><input type="hidden" name="licenseos_action" value="update"><button class="btn" type="submit">立即更新</button></form>';
+            } else {
+                echo '<div class="bar ok">当前版本 v' . htmlspecialchars($curVer) . ' 已是最新。</div>';
+            }
         }
         if (isset($GLOBALS['licenseos_webapp_hooks']['ui_footer']) && is_callable($GLOBALS['licenseos_webapp_hooks']['ui_footer'])) {
             call_user_func($GLOBALS['licenseos_webapp_hooks']['ui_footer'], $cfg, $state);

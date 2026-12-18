@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Http\Controllers\Api;
 
@@ -18,6 +23,7 @@ class IntegrityController extends Controller
         $request->validate([
             'domain'        => 'required|string|max:255',
             'code_hash'     => 'nullable|string',
+            'fingerprint'   => 'nullable|string',
             'api_key_hash'  => 'nullable|string',
             'license_key'   => 'nullable|string',
             'api_key'       => 'nullable|string',
@@ -30,6 +36,7 @@ class IntegrityController extends Controller
         $licenseKey   = $request->input('license_key', '');
         $apiKey       = $request->input('api_key', '');
         $productSlug  = $request->input('product_slug', '');
+        $fingerprint  = (string) $request->input('fingerprint', '');
 
         // 查找产品
         $product = null;
@@ -80,10 +87,14 @@ class IntegrityController extends Controller
                     'tampered_at' => now(),
                 ]);
 
-                // 同时更新该域名的激活记录篡改状态
+                // 同时更新该域名的激活记录篡改状态（永久作废，重新激活不能复活）
+                $actUpdate = ['is_tampered' => true, 'tampered_at' => now()];
+                if ($fingerprint !== '') {
+                    $actUpdate['fingerprint'] = $fingerprint;
+                }
                 Activation::where('license_id', $license->id)
                     ->where('domain', $domain)
-                    ->update(['is_tampered' => true, 'tampered_at' => now()]);
+                    ->update($actUpdate);
             }
 
             // 将域名加入黑名单
@@ -93,10 +104,26 @@ class IntegrityController extends Controller
                 SiteSetting::set('blacklisted_domains', json_encode($blacklist));
             }
 
+            // 站点指纹一并拉黑：换域名也逃不掉
+            if ($fingerprint !== '') {
+                $fpList = json_decode((string) SiteSetting::get('blacklisted_fingerprints', '[]'), true) ?: [];
+                if (!in_array($fingerprint, $fpList)) {
+                    $fpList[] = $fingerprint;
+                    SiteSetting::set('blacklisted_fingerprints', json_encode($fpList));
+                }
+            }
+
             return response()->json([
                 'status'  => 'tampered',
                 'message' => 'Code integrity check failed. Your domain has been recorded.',
             ]);
+        }
+
+        // 正常上报也记录站点指纹，便于管理员解封时按指纹清理黑名单
+        if ($license && $domain && $fingerprint !== '') {
+            Activation::where('license_id', $license->id)
+                ->where('domain', $domain)
+                ->update(['fingerprint' => $fingerprint]);
         }
 
         return response()->json([

@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Http\Controllers\Api;
 
@@ -77,6 +82,17 @@ class LicenseController extends Controller
             $result['status'] = 'suspended';
             $result['tamper_warning'] = '此域名已被平台暂停授权，请联系平台管理员';
             return response()->json($result);
+        }
+
+        // 3.5 站点指纹黑名单：换域名也逃不掉
+        $fingerprint = (string) $request->input('fingerprint', '');
+        if ($fingerprint !== '') {
+            $fpList = json_decode((string) SiteSetting::get('blacklisted_fingerprints', '[]'), true) ?: [];
+            if (in_array($fingerprint, $fpList)) {
+                $result['status'] = 'suspended';
+                $result['tamper_warning'] = '此站点已被平台暂停授权，请联系平台管理员';
+                return response()->json($result);
+            }
         }
 
         // 4. 正常返回许可证状态

@@ -1,3 +1,7 @@
+<!--
+  版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+  商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+-->
 # 大白话教程：把 GitHub 最新代码更新到 sz.djkz.top
 
 > 适用：LicenseOS（Laravel 11 + PHP 8.3 + 宝塔面板）。

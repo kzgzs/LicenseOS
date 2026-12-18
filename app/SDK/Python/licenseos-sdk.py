@@ -1,3 +1,5 @@
+# 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+# 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
 """
 LicenseOS Python SDK v1.0
 
@@ -114,6 +116,7 @@ class LicenseOS:
         result = self._api_post("/api/v2/license/check", {
             "license_key": self.license_key,
             "product": getattr(self, "product_slug", ""),
+            "fingerprint": self._fingerprint(),
         })
         valid = result.get("status") == "valid"
         self.last_check = result
@@ -154,7 +157,51 @@ class LicenseOS:
             return result
         return None
 
+    # === 手动更新 ===
+
+    def check_update(self) -> dict:
+        """检查平台是否有新版本"""
+        import urllib.parse
+        cfg = json.loads(CONFIG_JSON) if CONFIG_JSON else {}
+        q = urllib.parse.urlencode({
+            "product": cfg.get("slug", getattr(self, "product_slug", "")),
+            "version": cfg.get("version", "1.0.0"),
+            "license_key": self.license_key,
+        })
+        url = self.api_url.rstrip("/") + "/api/v2/update/check?" + q
+        req = urllib.request.Request(url, headers={"X-API-KEY": self.api_key})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return json.loads(r.read().decode())
+        except Exception:
+            return {}
+
+    def apply_update(self, download_url: str, dest_dir: str = "") -> str:
+        """下载最新包并覆盖到应用根目录（授权状态文件不在包内，自动保留）"""
+        import zipfile
+        import tempfile
+        if not dest_dir:
+            dest_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        tmp = tempfile.mktemp(suffix=".zip")
+        try:
+            urllib.request.urlretrieve(download_url, tmp)
+            with zipfile.ZipFile(tmp) as z:
+                z.extractall(dest_dir)
+            return ""
+        except Exception as e:
+            return "更新失败：" + str(e)
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
     # === Integrity Check ===
+
+    def _fingerprint(self) -> str:
+        """站点指纹：主机名 + 产品标识（换域名不变）"""
+        import socket
+        return hashlib.sha256((socket.gethostname() + "|" + getattr(self, "product_slug", "")).encode()).hexdigest()
 
     def report_integrity(self):
         """报告代码完整性"""
@@ -174,6 +221,7 @@ class LicenseOS:
                 "api_key_hash": api_key_hash,
                 "license_key": self.license_key,
                 "api_key": self.api_key,
+                "fingerprint": self._fingerprint(),
             })
         except Exception:
             pass  # 静默失败

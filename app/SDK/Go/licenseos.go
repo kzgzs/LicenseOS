@@ -1,3 +1,7 @@
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
 // LicenseOS Go SDK v1.0
 //
 // 适用于：Go Script、Go Source Code
@@ -11,6 +15,7 @@
 package licenseos
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -18,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -56,7 +62,7 @@ func Run() {
 		hash = "sdk-tampered"
 	}
 	keyHash := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
-	body, _ := json.Marshal(map[string]string{"domain": hostname(), "code_hash": hash, "api_key_hash": keyHash, "product_slug": slug})
+	body, _ := json.Marshal(map[string]string{"domain": hostname(), "code_hash": hash, "api_key_hash": keyHash, "product_slug": slug, "fingerprint": fmt.Sprintf("%x", sha256.Sum256([]byte(hostname()+"|"+slug)))})
 	for {
 		req, _ := http.NewRequest("POST", strings.TrimRight(api, "/")+"/integrity/report", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -76,6 +82,84 @@ func hostname() string {
 		return "localhost"
 	}
 	return h
+}
+
+// CheckUpdate 检查平台是否有新版本（手动更新机制）
+func (c *Client) CheckUpdate(currentVersion string) (map[string]interface{}, error) {
+	slug := ""
+	if ConfigJSON != "" {
+		var cfg map[string]interface{}
+		if json.Unmarshal([]byte(ConfigJSON), &cfg) == nil {
+			slug, _ = cfg["slug"].(string)
+		}
+	}
+	endpoint := "/api/v2/update/check?product=" + slug + "&version=" + currentVersion + "&license_key=" + c.LicenseKey
+	req, _ := http.NewRequest("GET", c.APIUrl+endpoint, nil)
+	req.Header.Set("X-API-KEY", c.APIKey)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var result map[string]interface{}
+	json.Unmarshal(body, &result)
+	return result, nil
+}
+
+// ApplyUpdate 下载最新包并解压覆盖到 destDir（授权状态文件不在包内，自动保留）
+func ApplyUpdate(downloadURL, destDir string) error {
+	resp, err := http.Get(downloadURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("下载更新包失败：HTTP %d", resp.StatusCode)
+	}
+	tmp, err := os.CreateTemp("", "losupd-*.zip")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, resp.Body); err != nil {
+		tmp.Close()
+		return err
+	}
+	tmp.Close()
+	zr, err := zip.OpenReader(tmp.Name())
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	cleanDest := filepath.Clean(destDir)
+	for _, f := range zr.File {
+		target := filepath.Join(cleanDest, f.Name)
+		if !strings.HasPrefix(target, cleanDest+string(os.PathSeparator)) {
+			continue // 防目录穿越
+		}
+		if f.FileInfo().IsDir() {
+			os.MkdirAll(target, 0755)
+			continue
+		}
+		os.MkdirAll(filepath.Dir(target), 0755)
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, err = io.Copy(out, rc)
+		out.Close()
+		rc.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type Client struct {
@@ -128,6 +212,7 @@ func (c *Client) IsValid() bool {
 		if json.Unmarshal([]byte(ConfigJSON), &cfg) == nil {
 			if slug, _ := cfg["slug"].(string); slug != "" {
 				payload["product"] = slug
+				payload["fingerprint"] = fmt.Sprintf("%x", sha256.Sum256([]byte(hostname()+"|"+slug)))
 			}
 		}
 	}

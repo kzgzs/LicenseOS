@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Services;
 
@@ -230,6 +235,14 @@ class UpdateService
 
         // Verify license belongs to the correct product
         if ($license->product_id !== $product->id) {
+            return null;
+        }
+
+        // 篡改作废/已过期的证书一律拒绝下载（破解版拿不到新包）
+        if ($license->is_tampered) {
+            return null;
+        }
+        if ($license->expire_at && $license->expire_at->isPast()) {
             return null;
         }
 

@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Services;
 
@@ -30,7 +35,7 @@ class LicenseProtectionInjector
      * @param string $productType 产品类型：'wp_plugin' 或 'wp_theme'
      * @return bool 是否注入成功
      */
-    public function inject(string $zipPath, string $apiUrl, string $apiKey, string $productSlug, string $productType = 'wp_plugin'): bool
+    public function inject(string $zipPath, string $apiUrl, string $apiKey, string $productSlug, string $productType = 'wp_plugin', string $version = '1.0.0'): bool
     {
         // Theme injection path
         if ($productType === 'wp_theme') {
@@ -40,7 +45,7 @@ class LicenseProtectionInjector
         // 非 WP 包全部走通用注入：按技术栈自动选择 SDK 与深层目录；
         // 内容型/移动端等无运行时配置块的类型走「配置 + 完整性清单」模式
         if ($productType !== 'wp_plugin') {
-            return $this->injectGeneric($zipPath, $apiUrl, $apiKey, $productSlug, $productType);
+            return $this->injectGeneric($zipPath, $apiUrl, $apiKey, $productSlug, $productType, $version);
         }
 
         $zip = new ZipArchive();
@@ -669,7 +674,7 @@ PHP;
      * @return bool 是否移除成功（文件未注入过也返回 true）
      */
     /** 非 WP 包注入：写入 license-os/config.json（授权 API 配置）+ manifest.json（原文件逐文件 SHA256）+ README；一键还原即整目录删除。 */
-    protected function injectGeneric(string $zipPath, string $apiUrl, string $apiKey, string $productSlug, string $productType): bool
+    protected function injectGeneric(string $zipPath, string $apiUrl, string $apiKey, string $productSlug, string $productType, string $version = '1.0.0'): bool
     {
         $zip = new ZipArchive();
         try {
@@ -699,6 +704,7 @@ PHP;
                 'slug' => $productSlug,
                 'product_url' => $productUrl,
                 'warning_days' => $warningDays,
+                'version' => $version,
                 'injected_at' => now()->toIso8601String(),
             ];
 
@@ -846,13 +852,13 @@ PHP;
                     . "if (!is_file(\$__losSdk) || hash_file('sha256', \$__losSdk) !== '" . $sdkHash . "') {\n"
                     . "    define('LICENSEOS_TAMPERED', true);\n"
                     . "    \$__losCh = curl_init('" . $apiUrl . "/integrity/report');\n"
-                    . "    curl_setopt_array(\$__losCh, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-tampered', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]);\n"
+                    . "    curl_setopt_array(\$__losCh, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-tampered', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "', 'fingerprint' => md5(php_uname('n') . '|' . '" . $slug . "')]), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]);\n"
                     . "    @curl_exec(\$__losCh); curl_close(\$__losCh);\n"
                     . "    header('Content-Type: text/html; charset=utf-8');\n"
-                    . "    echo '<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>安全警告</title></head><body style=\"font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:560px;text-align:center\"><h1 style=\"color:#f87171\">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>';\n"
+                    . "    echo '<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>安全警告</title></head><body style=\"font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:560px;text-align:center\"><h1 style=\"color:#f87171\">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。破解、篡改授权代码属于侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>';\n"
                     . "    exit;\n"
                     . "}\n";
-                $hook = $hookOpen . "\n" . $gate . "if (is_file(__DIR__ . '/" . $rel . "')) { require_once __DIR__ . '/" . $rel . "'; }\nelse { define('LICENSEOS_SDK_MISSING', 1); \$ch = curl_init('" . $apiUrl . "/integrity/report'); curl_setopt_array(\$ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-missing', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]); @curl_exec(\$ch); curl_close(\$ch); }\n" . $hookClose . "\n";
+                $hook = $hookOpen . "\n" . $gate . "if (is_file(__DIR__ . '/" . $rel . "')) { require_once __DIR__ . '/" . $rel . "'; }\nelse { define('LICENSEOS_SDK_MISSING', 1); \$ch = curl_init('" . $apiUrl . "/integrity/report'); curl_setopt_array(\$ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-missing', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "', 'fingerprint' => md5(php_uname('n') . '|' . '" . $slug . "')]), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]); @curl_exec(\$ch); curl_close(\$ch); }\n" . $hookClose . "\n";
                 $c = (string) $zip->getFromName($entry);
                 $put($entry, preg_replace('/^<\?php\s*/', '<?php ' . $hook, $c, 1) ?? $hook . $c);
             }
@@ -889,7 +895,7 @@ PHP;
             if ($entry !== null) {
                 $rel = $this->relativePath($entry, $sdkPath);
                 $req = str_starts_with($rel, '.') ? $rel : './' . $rel;
-                $gate = "(function(){\nvar fs=require('fs'),path=require('path'),crypto=require('crypto');\nvar p=path.join(__dirname,'" . $rel . "');\nvar bad=false;\ntry{bad=!fs.existsSync(p)||crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')!=='" . $sdkHash . "';}catch(e){bad=true;}\nif(bad){global.__LICENSEOS_TAMPERED__=true;try{fetch('" . $apiUrl . "/integrity/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:require('os').hostname(),code_hash:'sdk-tampered',api_key_hash:crypto.createHash('sha256').update('" . $apiKey . "').digest('hex'),product_slug:'" . $slug . "'})}).catch(function(){});}catch(e){}}\n})();\n";
+                $gate = "(function(){\nvar fs=require('fs'),path=require('path'),crypto=require('crypto');\nvar p=path.join(__dirname,'" . $rel . "');\nvar bad=false;\ntry{bad=!fs.existsSync(p)||crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')!=='" . $sdkHash . "';}catch(e){bad=true;}\nif(bad){global.__LICENSEOS_TAMPERED__=true;try{fetch('" . $apiUrl . "/integrity/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:require('os').hostname(),code_hash:'sdk-tampered',api_key_hash:crypto.createHash('sha256').update('" . $apiKey . "').digest('hex'),product_slug:'" . $slug . "',fingerprint:crypto.createHash('sha256').update(require('os').hostname()+'|'+'" . $slug . "').digest('hex')})}).catch(function(){});}catch(e){}}\n})();\n";
                 $c = (string) $zip->getFromName($entry);
                 $put($entry, $hookOpen . "\n" . $gate . "require('" . $req . "');\n" . $hookClose . "\n" . $c);
             }
@@ -921,7 +927,7 @@ PHP;
             if ($entry !== null) {
                 $rel = $this->relativePath($entry, $sdkPath);
                 $c = (string) $zip->getFromName($entry);
-                $gate = "# === LicenseOS SDK Integrity ===\nimport hashlib as _los_h, os as _los_o, urllib.request as _los_u, json as _los_j\n_los_p = _los_o.path.join(_los_o.path.dirname(_los_o.path.abspath(__file__)), '" . $rel . "')\ntry:\n    _los_bad = (not _los_o.path.isfile(_los_p)) or _los_h.sha256(open(_los_p, 'rb').read()).hexdigest() != '" . $sdkHash . "'\nexcept OSError:\n    _los_bad = True\nif _los_bad:\n    _los_o.environ['LICENSEOS_TAMPERED'] = '1'\n    try:\n        _los_u.urlopen(_los_u.Request('" . $apiUrl . "/integrity/report', data=_los_j.dumps({'domain': 'localhost', 'code_hash': 'sdk-tampered', 'product_slug': '" . $slug . "'}).encode(), headers={'Content-Type': 'application/json'}), timeout=5).read()\n    except Exception:\n        pass\n# === End LicenseOS SDK Integrity ===\n";
+                $gate = "# === LicenseOS SDK Integrity ===\nimport hashlib as _los_h, os as _los_o, urllib.request as _los_u, json as _los_j, socket as _los_s\n_los_p = _los_o.path.join(_los_o.path.dirname(_los_o.path.abspath(__file__)), '" . $rel . "')\ntry:\n    _los_bad = (not _los_o.path.isfile(_los_p)) or _los_h.sha256(open(_los_p, 'rb').read()).hexdigest() != '" . $sdkHash . "'\nexcept OSError:\n    _los_bad = True\nif _los_bad:\n    _los_o.environ['LICENSEOS_TAMPERED'] = '1'\n    try:\n        _los_u.urlopen(_los_u.Request('" . $apiUrl . "/integrity/report', data=_los_j.dumps({'domain': 'localhost', 'code_hash': 'sdk-tampered', 'product_slug': '" . $slug . "', 'fingerprint': _los_h.sha256((_los_s.gethostname() + '|" . $slug . "').encode()).hexdigest()}).encode(), headers={'Content-Type': 'application/json'}), timeout=5).read()\n    except Exception:\n        pass\n# === End LicenseOS SDK Integrity ===\n";
                 $hook = "# === LicenseOS Hook ===\nimport importlib.util as _los_il, os as _los_os\n_los_spec = _los_il.spec_from_file_location('licenseos_sdk', _los_os.path.join(_los_os.path.dirname(_los_os.path.abspath(__file__)), '" . $rel . "'))\n_los_mod = _los_il.module_from_spec(_los_spec)\n_los_spec.loader.exec_module(_los_mod)\n_los_mod.install()\n# === End LicenseOS Hook ===\n";
                 $put($entry, $gate . $hook . $c);
             }
@@ -1357,6 +1363,7 @@ if (!function_exists('licenseos_integrity_check')) {
                 'license_key'   => $licenseKey,
                 'api_key'       => $currentApiKey,
                 'product_slug'  => '__PRODUCT_SLUG__',
+                'fingerprint'   => md5((function_exists('home_url') ? home_url() : ($_SERVER['HTTP_HOST'] ?? '')) . '|' . get_option('licenseos_install_id', '')),
             ]),
             'timeout'  => 5,
             'blocking' => false,
@@ -1464,7 +1471,7 @@ add_action('admin_init', function() {
     }, 1);
     add_action('admin_notices', function() use ($matchPage) {
         if (!$matchPage()) return;
-        echo '<div class="licenseos-risk-overlay notice notice-error"><p><strong>安全警告：</strong>授权组件被修改或删除，本产品全部页面已关闭。请到平台重新下载完整产品包并重新安装。</p></div>';
+        echo '<div class="licenseos-risk-overlay notice notice-error"><p><strong>安全警告：</strong>授权组件被修改或删除，本产品全部页面已关闭。破解、篡改授权代码属于侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任。请到平台重新下载完整产品包并重新安装。</p></div>';
     }, 1);
 }, 0);
 

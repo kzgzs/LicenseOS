@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Filament\Resources;
 
@@ -65,9 +70,22 @@ class LicenseResource extends Resource
                         default => 'gray',
                     }),
                 Tables\Columns\TextColumn::make('max_domains'),
+                Tables\Columns\IconColumn::make('is_tampered')->label('已作废')->boolean(),
                 Tables\Columns\TextColumn::make('expire_at')->dateTime(),
             ])
             ->actions([
+                Tables\Actions\Action::make('unburn')
+                    ->label('解封')
+                    ->icon('heroicon-o-lock-open')
+                    ->color('warning')
+                    ->visible(fn ($record) => (bool) $record->is_tampered)
+                    ->requiresConfirmation()
+                    ->modalHeading('解封该证书')
+                    ->modalDescription('确认人工审核通过：清除作废标记，并把关联域名/站点指纹移出黑名单。')
+                    ->action(function ($record) {
+                        app(\App\Services\LicenseService::class)->unburn($record);
+                        \Filament\Notifications\Notification::make()->title('已解封，域名与指纹黑名单已同步清理')->success()->send();
+                    }),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
             ]);

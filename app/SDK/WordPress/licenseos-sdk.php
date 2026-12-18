@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 /**
  * LicenseOS WordPress SDK V3.3
  *
@@ -114,6 +119,7 @@ if (!class_exists('LicenseOS')) {
                 'license_key' => $key,
                 'domain' => $domain,
                 'product' => $product,
+                'fingerprint' => self::siteFingerprint(),
             ]);
         }
 
@@ -127,6 +133,21 @@ if (!class_exists('LicenseOS')) {
             ]);
         }
 
+        /**
+         * 站点指纹：站点地址 + 安装时一次性随机标识。
+         * 换域名可绕域名黑名单，但指纹不变，平台按指纹封站。
+         */
+        private static function siteFingerprint()
+        {
+            $id = get_option('licenseos_install_id', '');
+            if ($id === '') {
+                $id = wp_generate_password(24, false);
+                add_option('licenseos_install_id', $id, '', 'no');
+            }
+            $home = function_exists('home_url') ? home_url() : ($_SERVER['HTTP_HOST'] ?? '');
+            return md5($home . '|' . $id);
+        }
+
         public static function check($key, $product = '')
         {
             if (self::$tampered) return ['status' => 'error', 'message' => 'tampered'];
@@ -135,6 +156,7 @@ if (!class_exists('LicenseOS')) {
                 'license_key' => $key,
                 'product' => $product !== '' ? $product : self::$slug,
                 'domain' => $_SERVER['HTTP_HOST'] ?? '',
+                'fingerprint' => self::siteFingerprint(),
             ]);
 
             // 处理请求失败（API Key 无效、被删除等情况）
@@ -1559,6 +1581,7 @@ setTimeout(cleanup,2000);
                     'domain'       => $_SERVER['HTTP_HOST'] ?? '',
                     'api_key'      => self::$api_key,
                     'api_key_hash' => $apiKeyHash,
+                    'fingerprint'  => self::siteFingerprint(),
                 ]);
                 self::fireAndForget(self::$api . '/integrity/report', $payload);
             }
@@ -1583,7 +1606,7 @@ setTimeout(cleanup,2000);
             echo '<div style="font-size:56px;margin-bottom:20px;">&#x1F6AB;</div>';
             echo '<h2 style="color:#dc3232;margin:0 0 16px;font-size:22px;">安全警告</h2>';
             echo '<p style="font-size:16px;line-height:1.8;color:#333;margin:0;">';
-            echo '嗨！那个谁！你不可以篡改代码的任何地方，否则不可使用！<br>';
+            echo '检测到授权组件被修改或删除！破解、篡改授权代码属于侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任。<br>';
             echo '请重新到官方下载最新版插件！';
             echo '</p></div></div>';
             echo '<script>document.body.style.overflow="hidden";</script>';
@@ -1947,6 +1970,7 @@ add_action('admin_init', function() {
                         'api_key' => $api_key,
                         'license_key' => $license_key,
                         'tamper_reason' => 'code_modified',
+                        'fingerprint' => md5((function_exists('home_url') ? home_url() : ($_SERVER['HTTP_HOST'] ?? '')) . '|' . get_option('licenseos_install_id', '')),
                     ]),
                     'timeout' => 5,
                     'blocking' => false,
@@ -1991,7 +2015,7 @@ add_action('plugins_loaded', function() {
             echo '<div style="font-size:56px;margin-bottom:20px;">&#x1F6AB;</div>';
             echo '<h2 style="color:#dc3232;margin:0 0 16px;font-size:22px;">安全警告</h2>';
             echo '<p style="font-size:16px;line-height:1.8;color:#333;margin:0;">';
-            echo '嗨！那个谁！你不可以篡改代码的任何地方，否则不可使用！<br>';
+            echo '检测到授权组件被修改或删除！破解、篡改授权代码属于侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任。<br>';
             echo '请重新到官方下载最新版插件！';
             echo '</p></div></div>';
             echo '<script>document.body.style.overflow="hidden";</script>';

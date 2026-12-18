@@ -1,3 +1,7 @@
+<!--
+  版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+  商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+-->
 # LicenseOS — 项目架构与服务器配置文档
 
 > **版本**: V7 (终局) | **最后更新**: 2026-06  
@@ -767,3 +771,23 @@ php artisan event:cache    # 事件缓存
 - 创建产品页顺序：上传 ZIP → 安全扫描 → 自动识别类型（上传区移到类型选择之前）。
 - 修复：Go SDK 头部 C 风格块注释内嵌注释导致编译失败（改 // 行注释）；Tampered/VerifySDK 声明移出 CONFIG 注入区避免被填充覆盖；ZipArchive 会话内新增条目不可立即读取（SDK 哈希改用源文件内容计算）。
 - 测试：`tests/Feature/LicenseSecurityTest.php` 8 用例（重建拒旧证书/兼容/过期/篡改/黑名单/WP 哈希守卫/通用钩子哈希/创建页顺序）。全量 49 用例 358 断言通过。
+
+## 二十二、永久作废与站点指纹（"作废"替代"毁灭"）
+
+- 烧证书烧死：`LicenseService::activate` 不再重置篡改标记；证书级 `is_tampered` 即永久作废，激活/校验一律返回 tampered，只能管理员解封。
+- 管理员申诉解封：控制台证书列表新增「解封」操作（仅作废证书可见），调用 `LicenseService::unburn`——清证书与激活记录标记，并把关联域名/指纹移出黑名单；列表新增「已作废」状态列。
+- 站点指纹：`activations.fingerprint`（增量迁移，可空）；WP 用站点地址+一次性安装标识（`licenseos_install_id`），Web App/JS 用独立安装标识文件，Python/Go/.NET 用主机名+产品标识。激活/校验/完整性上报均携带指纹。
+- 指纹黑名单：`blacklisted_fingerprints`（JSON）；篡改上报同时拉黑域名与指纹；校验命中指纹黑名单返回 suspended——换域名也逃不掉。
+- 更新通道断供：`authorizeDownload` 拒绝作废与过期证书，破解版拿不到新包。
+- 风控弹窗法律警示：WP 弹窗、注入守卫风险页、通用 PHP/JS 风险页统一提示"破解、篡改授权代码属侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任"。
+- 测试：安全用例扩至 13 个（作废不可复活/指纹黑名单/上报烧证书+拉黑/解封清理/下载断供）。全量 54 用例 379 断言通过；本地库已增量迁移。
+
+## 二十三、版权署名与全类型手动更新
+
+- 版权署名：`deploy/add-copyright.php` 幂等批量工具，为项目自有源码（606 个文件）顶部添加署名"版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top / 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。"；按文件类型用对应注释语法（PHP 在 <?php 之后、blade 用 {{-- --}}、py/sh 用 #、js/go/cs/css 用块注释、md/html 用 HTML 注释）；排除 vendor/node_modules/storage/编译产物/JSON/二进制；已含署名自动跳过。SDK 文件署名纳入 SDK 哈希监控，删署名即触发篡改风控。
+- 全类型手动更新：注入配置新增 version 字段（inject 增 version 参数，三处调用传产品版本）。
+  - PHP Web App / JS：/licenseos 授权页显示当前版本，发现新版本出现"立即更新"按钮，一键下载最新注入包覆盖应用根目录（授权状态文件不在包内自动保留）；PHP 用 ZipArchive、JS 用系统 tar。
+  - Python：check_update()/apply_update()；Go：CheckUpdate()/ApplyUpdate()（archive/zip，防目录穿越）；.NET：CheckUpdateAsync()/ApplyUpdateAsync()（ZipFile 覆盖解压）。
+  - 内容型（ebook/template/course 等）无运行时，更新方式为平台产品页重新下载最新包。
+  - 更新下载走 authorizeDownload：作废/过期证书拒绝，破解版拿不到新包。
+- 测试：新增非 WP 更新检查返回新版本+带证书下载链接、注入含版本号与更新 UI 用例。全量 56 用例 391 断言通过。

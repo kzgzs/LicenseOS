@@ -1,3 +1,7 @@
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
 /**
  * LicenseOS JavaScript SDK v1.0
  *
@@ -267,7 +271,7 @@ function licenseosMiddleware(req, res, next) {
         const domain = (req.headers.host || 'localhost').split(':')[0];
         const r = await api('/license/activate', { license_key: form.license_key.trim(), domain, product: cfg.slug });
         if (['valid', 'active'].includes(r.status)) {
-          const c = await api('/license/check', { license_key: form.license_key.trim(), product: cfg.slug || '' });
+          const c = await api('/license/check', { license_key: form.license_key.trim(), product: cfg.slug || '', fingerprint: licenseosFingerprint() });
           state = { key: form.license_key.trim(), domain, activated_at: new Date().toISOString(), expires: c.expire_at || '' };
           fs.writeFileSync(statePath, JSON.stringify(state));
           msg = '激活成功';
@@ -277,9 +281,15 @@ function licenseosMiddleware(req, res, next) {
         state = {};
         fs.writeFileSync(statePath, '{}');
         msg = '已停用';
+      } else if (form.licenseos_action === 'update') {
+        const upd = await licenseosCheckUpdate();
+        if (upd.download_url && !upd.up_to_date) {
+          const err = await licenseosApplyUpdate(upd.download_url);
+          msg = err ? err : '已更新到 v' + (upd.latest_version || '') + '，请刷新页面。';
+        } else msg = '当前已是最新版本。';
       }
     }
-    const check = state.key ? await api('/license/check', { license_key: state.key, product: cfg.slug || '' }) : { status: 'inactive' };
+    const check = state.key ? await api('/license/check', { license_key: state.key, product: cfg.slug || '', fingerprint: licenseosFingerprint() }) : { status: 'inactive' };
     const daysLeft = state.expires ? Math.floor((new Date(state.expires) - Date.now()) / 86400000) : null;
     const renew = cfg.product_url || cfg.api_url.replace(/\/api\/v2$/, '') + '/products/' + cfg.slug;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -292,11 +302,61 @@ function licenseosMiddleware(req, res, next) {
       html += '<div class="bar ok">授权有效 · 域名 ' + esc(state.domain) + ' · 激活于 ' + esc((state.activated_at || '').slice(0, 10)) + (state.expires ? ' · ' + esc(state.expires.slice(0, 10)) + ' 到期' : ' · 永久授权') + '</div>';
       if (daysLeft !== null && daysLeft <= (cfg.warning_days || 7)) html += '<div class="bar warn">授权即将到期：仅剩 ' + daysLeft + ' 天，请及时续费更换证书。</div><p><a class="btn" href="' + esc(renew) + '" target="_blank">立即续费</a></p>';
       html += '<form method="post" onsubmit="return confirm(\'确定停用许可证？\')"><input type="hidden" name="licenseos_action" value="deactivate"><button class="btn ghost">停用</button></form>';
+      const upd = await licenseosCheckUpdate();
+      const curVer = cfg.version || '1.0.0';
+      if (upd.latest_version && !upd.up_to_date) {
+        html += '<div class="bar warn">发现新版本 v' + esc(upd.latest_version) + '（当前 v' + esc(curVer) + '）</div><form method="post" onsubmit="return confirm(\'确定立即更新到最新版本？将覆盖产品文件，授权状态保留。\')"><input type="hidden" name="licenseos_action" value="update"><button class="btn">立即更新</button></form>';
+      } else {
+        html += '<div class="bar ok">当前版本 v' + esc(curVer) + ' 已是最新。</div>';
+      }
     }
     html += '</div></body></html>';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(html);
   })();
+}
+
+/** 检查平台是否有新版本（手动更新机制） */
+async function licenseosCheckUpdate() {
+  const cfg = LICENSEOS_CONFIG;
+  let state = {};
+  try { state = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '.licenseos_state.json'), 'utf8')); } catch {}
+  try {
+    const u = cfg.api_url.replace(/\/$/, '') + '/update/check?' + new URLSearchParams({ product: cfg.slug, version: cfg.version || '1.0.0', license_key: state.key || '' });
+    const r = await fetch(u, { headers: { 'X-API-KEY': cfg.api_key } });
+    return await r.json();
+  } catch { return {}; }
+}
+
+/** 下载最新包并解压覆盖到应用根目录（授权状态文件不在包内，自动保留） */
+async function licenseosApplyUpdate(downloadUrl) {
+  const fs = require('fs'), path = require('path'), os = require('os'), { spawnSync } = require('child_process');
+  const tmp = path.join(os.tmpdir(), 'losupd-' + Date.now() + '.zip');
+  try {
+    const r = await fetch(downloadUrl);
+    if (!r.ok) return '下载更新包失败（HTTP ' + r.status + '），请检查授权是否有效。';
+    fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+    const root = path.join(__dirname, '..', '..');
+    const t = spawnSync('tar', ['-xf', tmp, '-C', root], { timeout: 300000 });
+    if (t.status !== 0) return '解压失败：系统缺少 tar 命令，请手动下载更新包覆盖。';
+    return '';
+  } catch (e) {
+    return '更新失败：' + e.message;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+}
+
+/** 站点指纹：主机名 + 一次性安装标识（独立文件，激活重置状态也不变） */
+function licenseosFingerprint() {
+  try {
+    const fs = require('fs'), path = require('path'), crypto = require('crypto');
+    const p = path.join(__dirname, '.licenseos_install_id');
+    let id = '';
+    try { id = fs.readFileSync(p, 'utf8').trim(); } catch {}
+    if (!id) { id = crypto.randomBytes(12).toString('hex'); try { fs.writeFileSync(p, id); } catch {} }
+    return crypto.createHash('sha256').update(require('os').hostname() + '|' + id).digest('hex');
+  } catch { return ''; }
 }
 
 if (typeof process !== 'undefined' && process.versions && process.versions.node && LICENSEOS_CONFIG.api_url) {
@@ -307,7 +367,7 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node 
       // SDK 被改/被删（入口钩子置位）：全部请求返回风险页
       if (global.__LICENSEOS_TAMPERED__) {
         res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>安全警告</title></head><body style="font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="max-width:560px;text-align:center"><h1 style="color:#f87171">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>');
+        res.end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>安全警告</title></head><body style="font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="max-width:560px;text-align:center"><h1 style="color:#f87171">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。破解、篡改授权代码属于侵权行为，平台已记录取证并永久作废本证书，情节严重者将依法追究法律责任。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>');
         return;
       }
       return licenseosMiddleware(req, res, () => (listener || opts)(req, res));
@@ -327,7 +387,7 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node 
     fetch(LICENSEOS_CONFIG.api_url.replace(/\/$/, '') + '/integrity/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-KEY': LICENSEOS_CONFIG.api_key },
-      body: JSON.stringify({ domain: require('os').hostname(), code_hash: global.__LICENSEOS_TAMPERED__ ? 'sdk-tampered' : codeHash, api_key_hash: crypto.createHash('sha256').update(LICENSEOS_CONFIG.api_key).digest('hex'), product_slug: LICENSEOS_CONFIG.slug }),
+      body: JSON.stringify({ domain: require('os').hostname(), code_hash: global.__LICENSEOS_TAMPERED__ ? 'sdk-tampered' : codeHash, api_key_hash: crypto.createHash('sha256').update(LICENSEOS_CONFIG.api_key).digest('hex'), product_slug: LICENSEOS_CONFIG.slug, fingerprint: licenseosFingerprint() }),
     }).catch(() => {});
   }, 86400000).unref();
 }

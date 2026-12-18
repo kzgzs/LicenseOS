@@ -1,3 +1,7 @@
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
 /**
  * LicenseOS .NET SDK v2.0（Web App / Desktop 通用）
  *
@@ -16,6 +20,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -76,6 +81,7 @@ namespace LicenseOS
                 ["api_key_hash"] = LicenseOSHelper.Sha256(LicenseOSMeta.ApiKey),
                 ["license_key"] = licenseKey,
                 ["product_slug"] = LicenseOSMeta.Slug,
+                ["fingerprint"] = LicenseOSHelper.Sha256(Environment.MachineName + LicenseOSMeta.Slug),
             });
         }
     }
@@ -125,6 +131,7 @@ namespace LicenseOS
             {
                 ["license_key"] = _licenseKey,
                 ["product"] = LicenseOSMeta.Slug,
+                ["fingerprint"] = LicenseOSHelper.Sha256(Environment.MachineName + LicenseOSMeta.Slug),
             });
             _lastCheck = result;
             return result.TryGetValue("status", out var s) && s.ToString() == "valid";
@@ -135,6 +142,35 @@ namespace LicenseOS
             var data = new Dictionary<string, object> { ["license_key"] = licenseKey };
             if (domain != "") data["domain"] = domain;
             return await PostAsync("/api/v2/license/check", data);
+        }
+
+        /** 检查平台是否有新版本（手动更新机制） */
+        public async Task<Dictionary<string, object>> CheckUpdateAsync(string currentVersion)
+        {
+            var url = LicenseOSMeta.ApiUrl + "/api/v2/update/check?product=" + Uri.EscapeDataString(LicenseOSMeta.Slug)
+                + "&version=" + Uri.EscapeDataString(currentVersion)
+                + "&license_key=" + Uri.EscapeDataString(_licenseKey);
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.Add("X-API-KEY", LicenseOSMeta.ApiKey);
+            var json = await http.GetStringAsync(url);
+            return JsonSerializer.Deserialize<Dictionary<string, object>>(json) ?? new Dictionary<string, object>();
+        }
+
+        /** 下载最新包并解压覆盖到应用目录（授权状态不在包内，自动保留） */
+        public static async Task<string> ApplyUpdateAsync(string downloadUrl, string destDir = "")
+        {
+            if (string.IsNullOrEmpty(destDir)) destDir = AppContext.BaseDirectory;
+            var tmp = Path.Combine(Path.GetTempPath(), "losupd-" + Guid.NewGuid().ToString("N") + ".zip");
+            try
+            {
+                using var http = new HttpClient();
+                var bytes = await http.GetByteArrayAsync(downloadUrl);
+                await File.WriteAllBytesAsync(tmp, bytes);
+                System.IO.Compression.ZipFile.ExtractToDirectory(tmp, destDir, true);
+                return "";
+            }
+            catch (Exception e) { return "更新失败：" + e.Message; }
+            finally { try { File.Delete(tmp); } catch { } }
         }
 
         public async Task<Dictionary<string, object>> DeactivateAsync(string domain = "")

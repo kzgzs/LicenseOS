@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 // 玄铁栈道 EquiLedger 配套 · LicenseOS 非 WP 包注入链路开发自测
 // 用法：php scripts-dev/inject_roundtrip.php <zip路径>
 // 断言：注入成功 → 校验 success → 篡改原文件后校验 incomplete → 恢复后 success → 一键还原后 license-os/ 消失

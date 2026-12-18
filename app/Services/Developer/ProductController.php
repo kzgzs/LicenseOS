@@ -1,4 +1,9 @@
 <?php
+/*
+ * 版权所有 (c) 2026 XTZDDJ · 微信 XTZDDJ · QQ 248197309/68822685 · admin@djkz.top
+ * 商业授权条件：保留本署名。移除/篡改署名即授权终止并构成侵权。
+ */
+
 
 namespace App\Http\Controllers\Developer;
 
@@ -761,7 +766,7 @@ class ProductController extends Controller
             }
 
             // Full injection (inject() handles all modules internally)
-            $injector->inject($tempOriginal, $apiUrl, $apiKey, $product->slug, $product->type);
+            $injector->inject($tempOriginal, $apiUrl, $apiKey, $product->slug, $product->type, $product->version ?? '1.0.0');
 
             // [NEW] Verify injection success before persisting
             $verification = $injector->verifyInjection($tempOriginal);
