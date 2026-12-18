@@ -35,6 +35,9 @@ namespace LicenseOS
 
     public static class LicenseOSMeta
     {
+        /** 入口守卫检测到 SDK 被改/被删时置真；上报标记 sdk-tampered */
+        public static bool Tampered;
+
         public static JsonObject Parse() =>
             string.IsNullOrEmpty(LicenseOSConfig.ConfigJson)
                 ? new JsonObject()
@@ -69,7 +72,7 @@ namespace LicenseOS
             await helper.PostAsync("/api/v2/integrity/report", new Dictionary<string, object>
             {
                 ["domain"] = domain,
-                ["code_hash"] = LicenseOSMeta.ConfigHash,
+                ["code_hash"] = Tampered ? "sdk-tampered" : LicenseOSMeta.ConfigHash,
                 ["api_key_hash"] = LicenseOSHelper.Sha256(LicenseOSMeta.ApiKey),
                 ["license_key"] = licenseKey,
                 ["product_slug"] = LicenseOSMeta.Slug,
@@ -104,6 +107,7 @@ namespace LicenseOS
             {
                 ["license_key"] = licenseKey,
                 ["domain"] = domain,
+                ["product"] = LicenseOSMeta.Slug,
             });
             if (result.TryGetValue("status", out var status) &&
                 (status.ToString() == "valid" || status.ToString() == "active"))
@@ -115,10 +119,12 @@ namespace LicenseOS
 
         public async Task<bool> IsValidAsync()
         {
+            if (LicenseOSMeta.Tampered) return false;
             if (string.IsNullOrEmpty(_licenseKey)) return false;
             var result = await PostAsync("/api/v2/license/check", new Dictionary<string, object>
             {
                 ["license_key"] = _licenseKey,
+                ["product"] = LicenseOSMeta.Slug,
             });
             _lastCheck = result;
             return result.TryGetValue("status", out var s) && s.ToString() == "valid";

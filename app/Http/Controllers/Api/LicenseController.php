@@ -23,6 +23,11 @@ class LicenseController extends Controller
             'domain' => 'required|string',
         ]);
 
+        // 产品绑定校验：旧产品（已删除/重建）的证书不能激活到新产品
+        if ($resp = $this->verifyProductBinding($request)) {
+            return $resp;
+        }
+
         $result = $this->licenseService->activate(
             $request->input('license_key'),
             $request->input('domain'),
@@ -45,6 +50,15 @@ class LicenseController extends Controller
             return response()->json($result);
         }
 
+        // 1.5 产品绑定校验：证书必须属于当前请求的产品（防旧证书复用漏洞）
+        if ($resp = $this->verifyProductBinding($request)) {
+            return $resp;
+        }
+        $productSlug = (string) $request->input('product', '');
+        if ($productSlug !== '') {
+            $result['product_slug'] = $productSlug;
+        }
+
         // 2. 篡改检查：is_tampered=true 时强制返回 tampered 状态
         if (!empty($result['is_tampered'])) {
             $result['status'] = 'tampered';
@@ -53,9 +67,10 @@ class LicenseController extends Controller
         }
 
         // 3. 黑名单检查：请求域名在 blacklisted_domains 中时返回 suspended 状态
-        $blacklistedDomains = SiteSetting::get('blacklisted_domains', '');
-        if (is_string($blacklistedDomains)) {
-            $blacklistedDomains = array_filter(array_map('trim', explode(',', $blacklistedDomains)));
+        $rawBlacklist = (string) SiteSetting::get('blacklisted_domains', '');
+        $blacklistedDomains = json_decode($rawBlacklist, true);
+        if (!is_array($blacklistedDomains)) {
+            $blacklistedDomains = array_filter(array_map('trim', explode(',', $rawBlacklist)));
         }
         $domain = $request->input('domain', '');
         if ($domain && in_array($domain, $blacklistedDomains)) {
@@ -66,6 +81,28 @@ class LicenseController extends Controller
 
         // 4. 正常返回许可证状态
         return response()->json($result);
+    }
+
+    /**
+     * 校验请求中的 product（slug）与许可证归属是否一致。
+     * 产品删除重建后 id 变化，旧证书必须失效。未传 product 时保持旧行为兼容。
+     */
+    private function verifyProductBinding(Request $request)
+    {
+        $productSlug = (string) $request->input('product', '');
+        if ($productSlug === '') {
+            return null;
+        }
+        $product = Product::where('slug', $productSlug)->first();
+        $license = License::where('license_key', $request->input('license_key'))->first();
+        if (!$product || !$license || (int) $license->product_id !== (int) $product->id) {
+            return response()->json([
+                'status' => 'invalid',
+                'reason' => 'product_mismatch',
+                'message' => '许可证与当前产品不匹配（产品可能已删除重建），请重新购买并激活。',
+            ]);
+        }
+        return null;
     }
 
     /**

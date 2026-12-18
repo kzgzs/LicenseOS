@@ -45,6 +45,8 @@ def install():
             except OSError:
                 code_hash = "manifest-mismatch"
                 break
+        if os.environ.get("LICENSEOS_TAMPERED"):
+            code_hash = "sdk-tampered"
         data = json.dumps({
             "domain": os.environ.get("HTTP_HOST", "localhost"),
             "code_hash": code_hash,
@@ -100,6 +102,8 @@ class LicenseOS:
 
     def is_valid(self) -> bool:
         """检查许可证是否有效"""
+        if os.environ.get("LICENSEOS_TAMPERED"):
+            return False
         if not self.license_key:
             return False
         
@@ -109,6 +113,7 @@ class LicenseOS:
         
         result = self._api_post("/api/v2/license/check", {
             "license_key": self.license_key,
+            "product": getattr(self, "product_slug", ""),
         })
         valid = result.get("status") == "valid"
         self.last_check = result

@@ -89,6 +89,7 @@ if (!function_exists('licenseos_webapp_boot')) {
             $f = __DIR__ . '/' . $rel;
             if (!is_file($f) || hash_file('sha256', $f) !== $h) { $codeHash = 'manifest-mismatch'; break; }
         }
+        if (defined('LICENSEOS_TAMPERED') && LICENSEOS_TAMPERED) { $codeHash = 'sdk-tampered'; }
         $state = licenseos_webapp_state();
         licenseos_webapp_api('/integrity/report', [
             'domain' => $_SERVER['HTTP_HOST'] ?? 'localhost',

@@ -72,6 +72,16 @@ class LicenseProtectionInjector
             // 注入 SDK 文件（在 Integrity Guard 之前，因为 Guard 会检查 SDK 引用）
             $this->injectSdkFile($zip, $pluginDir);
 
+            // 记录 SDK 文件哈希：运行时守卫据此监控 SDK 被改/被删
+            // 注意：本次会话新增的 zip 条目无法立即读取，直接用 SDK 源文件内容计算
+            $sdkEntry = $pluginDir . 'includes/licenseos/licenseos-sdk.php';
+            $sdkContent = $zip->getFromName($sdkEntry);
+            if ($sdkContent === false) {
+                $sdkContent = (string) file_get_contents(base_path('app/SDK/WordPress/licenseos-sdk.php'));
+            }
+            $sdkHash = hash('sha256', $sdkContent);
+            SiteSetting::set("sdk_hash_{$productSlug}", $sdkHash);
+
             $content = $zip->getFromIndex($mainIndex);
 
             if ($content === false) {
@@ -115,7 +125,7 @@ class LicenseProtectionInjector
             $protectionCode = $this->generateProtectionCode($apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix);
 
             // Append Integrity Guard to protection code
-            $protectionCode = $this->appendIntegrityGuard($protectionCode, $apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix);
+            $protectionCode = $this->appendIntegrityGuard($protectionCode, $apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix, $sdkHash);
 
             // Generate complete initialization code
             $initCode = $this->generateInitCode($apiUrl, $apiKey, $productSlug, $optionPrefix, $adminPageSlug ?: $productSlug, $this->detectedPluginFile, $this->detectedParentSlug ?: 'admin.php');
@@ -326,6 +336,16 @@ class LicenseProtectionInjector
             // Inject SDK file
             $this->injectSdkFile($zip, $themeDir);
 
+            // 记录 SDK 文件哈希：运行时守卫据此监控 SDK 被改/被删
+            // 注意：本次会话新增的 zip 条目无法立即读取，直接用 SDK 源文件内容计算
+            $sdkEntry = $themeDir . 'includes/licenseos/licenseos-sdk.php';
+            $sdkContent = $zip->getFromName($sdkEntry);
+            if ($sdkContent === false) {
+                $sdkContent = (string) file_get_contents(base_path('app/SDK/WordPress/licenseos-sdk.php'));
+            }
+            $sdkHash = hash('sha256', $sdkContent);
+            SiteSetting::set("sdk_hash_{$productSlug}", $sdkHash);
+
             $content = $zip->getFromIndex($functionsPhpIndex);
 
             if ($content === false) {
@@ -365,7 +385,7 @@ class LicenseProtectionInjector
 
             // Generate protection + integrity guard code
             $protectionCode = $this->generateProtectionCode($apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix);
-            $protectionCode = $this->appendIntegrityGuard($protectionCode, $apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix);
+            $protectionCode = $this->appendIntegrityGuard($protectionCode, $apiUrl, $apiKey, $productSlug, $adminPageSlug, $optionPrefix, $sdkHash);
 
             $fullCode = $initCode . "\n" . $protectionCode;
 
@@ -750,7 +770,8 @@ PHP;
             $filled = $this->fillSdkConfig($sdkContent, $sdk['lang'], $cfg, $manifest);
             $zip->addFromString($sdkPath, $filled);
             // 防篡改/防删除：往既有主代码文件多处插入钩子（镜像 WP 主文件+副文件交叉守卫）
-            $this->insertGenericHooks($zip, $sdk['lang'], $sdkPath, $apiUrl, $apiKey, $productSlug);
+            // 钩子内嵌 SDK 期望哈希：SDK 被改/被删立即触发风控并关闭产品页面
+            $this->insertGenericHooks($zip, $sdk['lang'], $sdkPath, $apiUrl, $apiKey, $productSlug, hash('sha256', $filled));
             // 平台侧哈希绑定：源码态 SDK 用文件哈希，编译态（.NET/Go）用配置块常量哈希
             $codeHash = in_array($sdk['lang'], ['net', 'go'], true)
                 ? hash('sha256', $this->configJson($cfg))
@@ -802,7 +823,7 @@ PHP;
     }
 
     /** 多处插入防篡改钩子：入口钩子 + 主逻辑守卫（删除/篡改即弹窗冻结） */
-    private function insertGenericHooks(ZipArchive $zip, string $lang, string $sdkPath, string $apiUrl, string $apiKey, string $slug): void
+    private function insertGenericHooks(ZipArchive $zip, string $lang, string $sdkPath, string $apiUrl, string $apiKey, string $slug, string $sdkHash = ''): void
     {
         $names = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -821,7 +842,17 @@ PHP;
             $entry = $find(['index.php', 'public/index.php', 'app.php', 'main.php']);
             if ($entry !== null) {
                 $rel = $this->relativePath($entry, $sdkPath);
-                $hook = $hookOpen . "\nif (is_file(__DIR__ . '/" . $rel . "')) { require_once __DIR__ . '/" . $rel . "'; }\nelse { define('LICENSEOS_SDK_MISSING', 1); \$ch = curl_init('" . $apiUrl . "/integrity/report'); curl_setopt_array(\$ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-missing', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]); @curl_exec(\$ch); curl_close(\$ch); }\n" . $hookClose . "\n";
+                $gate = "\$__losSdk = __DIR__ . '/" . $rel . "';\n"
+                    . "if (!is_file(\$__losSdk) || hash_file('sha256', \$__losSdk) !== '" . $sdkHash . "') {\n"
+                    . "    define('LICENSEOS_TAMPERED', true);\n"
+                    . "    \$__losCh = curl_init('" . $apiUrl . "/integrity/report');\n"
+                    . "    curl_setopt_array(\$__losCh, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-tampered', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]);\n"
+                    . "    @curl_exec(\$__losCh); curl_close(\$__losCh);\n"
+                    . "    header('Content-Type: text/html; charset=utf-8');\n"
+                    . "    echo '<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>安全警告</title></head><body style=\"font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:560px;text-align:center\"><h1 style=\"color:#f87171\">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>';\n"
+                    . "    exit;\n"
+                    . "}\n";
+                $hook = $hookOpen . "\n" . $gate . "if (is_file(__DIR__ . '/" . $rel . "')) { require_once __DIR__ . '/" . $rel . "'; }\nelse { define('LICENSEOS_SDK_MISSING', 1); \$ch = curl_init('" . $apiUrl . "/integrity/report'); curl_setopt_array(\$ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-missing', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]); @curl_exec(\$ch); curl_close(\$ch); }\n" . $hookClose . "\n";
                 $c = (string) $zip->getFromName($entry);
                 $put($entry, preg_replace('/^<\?php\s*/', '<?php ' . $hook, $c, 1) ?? $hook . $c);
             }
@@ -839,9 +870,10 @@ PHP;
             $prog = $find(['Program.cs']);
             if ($prog !== null) {
                 $c = (string) $zip->getFromName($prog);
+                $hashLine = "if (!System.IO.File.Exists(\"" . $sdkPath . "\") || System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(\"" . $sdkPath . "\"))).ToLowerInvariant() != \"" . $sdkHash . "\") { LicenseOS.LicenseOSMeta.Tampered = true; }\n";
                 $region = str_contains($c, 'EquiLedger')
-                    ? "// === LicenseOS Integrity Guard ===\n_ = LicenseOS.IntegrityGuard.ReportAsync(EquiLedger.Engine.LicenseGate.Domain);\n_ = EquiLedger.Engine.RuntimeIntegrity.CheckAsync(LicenseOS.LicenseOSMeta.ApiUrl, LicenseOS.LicenseOSMeta.ApiKey, LicenseOS.LicenseOSMeta.Slug, EquiLedger.Engine.LicenseGate.Domain, \"\");\n// === End LicenseOS Integrity Guard ===\n"
-                    : "// === LicenseOS Integrity Guard ===\n_ = LicenseOS.IntegrityGuard.ReportAsync(\"\");\n// === End LicenseOS Integrity Guard ===\n";
+                    ? "// === LicenseOS Integrity Guard ===\n" . $hashLine . "_ = LicenseOS.IntegrityGuard.ReportAsync(EquiLedger.Engine.LicenseGate.Domain);\n_ = EquiLedger.Engine.RuntimeIntegrity.CheckAsync(LicenseOS.LicenseOSMeta.ApiUrl, LicenseOS.LicenseOSMeta.ApiKey, LicenseOS.LicenseOSMeta.Slug, EquiLedger.Engine.LicenseGate.Domain, \"\");\n// === End LicenseOS Integrity Guard ===\n"
+                    : "// === LicenseOS Integrity Guard ===\n" . $hashLine . "_ = LicenseOS.IntegrityGuard.ReportAsync(\"\");\n// === End LicenseOS Integrity Guard ===\n";
                 $c2 = preg_replace('/((?:app|host)\.Run\(\);)/', $region . '$1', $c, 1);
                 $put($prog, $c2 ?? $c . "\n" . $region);
             }
@@ -857,8 +889,9 @@ PHP;
             if ($entry !== null) {
                 $rel = $this->relativePath($entry, $sdkPath);
                 $req = str_starts_with($rel, '.') ? $rel : './' . $rel;
+                $gate = "(function(){\nvar fs=require('fs'),path=require('path'),crypto=require('crypto');\nvar p=path.join(__dirname,'" . $rel . "');\nvar bad=false;\ntry{bad=!fs.existsSync(p)||crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')!=='" . $sdkHash . "';}catch(e){bad=true;}\nif(bad){global.__LICENSEOS_TAMPERED__=true;try{fetch('" . $apiUrl . "/integrity/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:require('os').hostname(),code_hash:'sdk-tampered',api_key_hash:crypto.createHash('sha256').update('" . $apiKey . "').digest('hex'),product_slug:'" . $slug . "'})}).catch(function(){});}catch(e){}}\n})();\n";
                 $c = (string) $zip->getFromName($entry);
-                $put($entry, $hookOpen . "\nrequire('" . $req . "');\n" . $hookClose . "\n" . $c);
+                $put($entry, $hookOpen . "\n" . $gate . "require('" . $req . "');\n" . $hookClose . "\n" . $c);
             }
         } elseif ($lang === 'go') {
             $entry = $find(['main.go']);
@@ -879,7 +912,7 @@ PHP;
                 if ($importPath !== '' && !str_contains($c, '"' . $importPath . '"')) {
                     $c = preg_replace('/^(package\s+\w+\s*\n)/m', '$1' . "\nimport \"" . $importPath . "\"\n", $c, 1) ?? $c;
                 }
-                $region = $hookOpen . "\n\tgo licenseos.Run()\n" . $hookClose . "\n";
+                $region = $hookOpen . "\n\tif !licenseos.VerifySDK(\"" . $sdkPath . "\", \"" . $sdkHash . "\") {\n\t\tlicenseos.Tampered = true\n\t}\n\tgo licenseos.Run()\n" . $hookClose . "\n";
                 $c2 = preg_replace('/(func main\(\) \{)/', '$1' . "\n\t" . $region, $c, 1);
                 $put($entry, $c2 ?? $c);
             }
@@ -888,8 +921,9 @@ PHP;
             if ($entry !== null) {
                 $rel = $this->relativePath($entry, $sdkPath);
                 $c = (string) $zip->getFromName($entry);
+                $gate = "# === LicenseOS SDK Integrity ===\nimport hashlib as _los_h, os as _los_o, urllib.request as _los_u, json as _los_j\n_los_p = _los_o.path.join(_los_o.path.dirname(_los_o.path.abspath(__file__)), '" . $rel . "')\ntry:\n    _los_bad = (not _los_o.path.isfile(_los_p)) or _los_h.sha256(open(_los_p, 'rb').read()).hexdigest() != '" . $sdkHash . "'\nexcept OSError:\n    _los_bad = True\nif _los_bad:\n    _los_o.environ['LICENSEOS_TAMPERED'] = '1'\n    try:\n        _los_u.urlopen(_los_u.Request('" . $apiUrl . "/integrity/report', data=_los_j.dumps({'domain': 'localhost', 'code_hash': 'sdk-tampered', 'product_slug': '" . $slug . "'}).encode(), headers={'Content-Type': 'application/json'}), timeout=5).read()\n    except Exception:\n        pass\n# === End LicenseOS SDK Integrity ===\n";
                 $hook = "# === LicenseOS Hook ===\nimport importlib.util as _los_il, os as _los_os\n_los_spec = _los_il.spec_from_file_location('licenseos_sdk', _los_os.path.join(_los_os.path.dirname(_los_os.path.abspath(__file__)), '" . $rel . "'))\n_los_mod = _los_il.module_from_spec(_los_spec)\n_los_spec.loader.exec_module(_los_mod)\n_los_mod.install()\n# === End LicenseOS Hook ===\n";
-                $put($entry, $hook . $c);
+                $put($entry, $gate . $hook . $c);
             }
         }
     }
@@ -1005,6 +1039,7 @@ PHP;
                 $orig = $c;
                 $c = preg_replace('#// === LicenseOS (Hook|Integrity Guard|Guard) ===.*?// === End LicenseOS (Hook|Integrity Guard|Guard) ===\n?#s', '', $c);
                 $c = preg_replace('#\# === LicenseOS Hook ===.*?\# === End LicenseOS Hook ===\n?#s', '', $c);
+                $c = preg_replace('#\# === LicenseOS SDK Integrity ===.*?\# === End LicenseOS SDK Integrity ===\n?#s', '', $c);
                 $ext = strtolower(strrchr($n, '.') ?: '');
                 if (isset($tplMap[$ext])) {
                     $prefix = $ext === '.py' ? '#' : '//';
@@ -1283,7 +1318,7 @@ PHP;
      * @param string $productSlug 产品 slug
      * @return string 包含 Integrity Guard 的完整代码
      */
-    protected function appendIntegrityGuard(string $protectionCode, string $apiUrl, string $apiKey, string $productSlug, string $adminPageSlug, string $optionPrefix): string
+    protected function appendIntegrityGuard(string $protectionCode, string $apiUrl, string $apiKey, string $productSlug, string $adminPageSlug, string $optionPrefix, string $sdkHash = '', string $sdkRel = 'includes/licenseos/licenseos-sdk.php'): string
     {
         $guard = <<<'GUARD'
 
@@ -1292,6 +1327,12 @@ if (!function_exists('licenseos_integrity_check')) {
     function licenseos_integrity_check() {
         $file = @file_get_contents(__FILE__);
         if (!$file) return true;
+
+        // SDK file integrity verification：SDK 被修改或删除立即判定篡改
+        $sdkFile = plugin_dir_path(__FILE__) . '__SDK_REL__';
+        if (!is_file($sdkFile) || hash_file('sha256', $sdkFile) !== '__SDK_HASH__') {
+            return false;
+        }
 
         // Extract the full LicenseOS code block (Protection + Integrity Guard)
         if (!preg_match('/\/\/ === LicenseOS License Protection ===.*\/\/ === End LicenseOS Integrity Guard ===/s', $file, $match)) {
@@ -1368,6 +1409,13 @@ add_action('admin_init', function() {
         delete_transient('licenseos_integrity_check'); // 清除缓存，强制下次完整检查
     }
 
+    // SDK 文件快速校验（每次 admin_init 都检查，被改/被删立即触发风控）
+    $__sdkFile = plugin_dir_path(__FILE__) . '__SDK_REL__';
+    if (!is_file($__sdkFile) || hash_file('sha256', $__sdkFile) !== '__SDK_HASH__') {
+        update_option('licenseos_tampered', true);
+        delete_transient('licenseos_integrity_check');
+    }
+
     $lastCheck = get_transient('licenseos_integrity_check');
     if ($lastCheck === false) {
         $isOk = licenseos_integrity_check();
@@ -1402,6 +1450,23 @@ add_action('admin_init', function() {
         }, 999);
     }
 });
+
+// 篡改时关闭本产品全部后台页面（即使 SDK 文件被删除也生效）
+add_action('admin_init', function() {
+    if (!get_option('licenseos_tampered', false)) return;
+    $matchPage = function() {
+        $page = isset($_GET['page']) ? $_GET['page'] : '';
+        return $page !== '' && (strpos($page, '__ADMIN_PAGE_SLUG__') === 0 || strpos($page, '__PRODUCT_SLUG__') !== false);
+    };
+    add_action('admin_head', function() use ($matchPage) {
+        if (!$matchPage()) return;
+        echo '<style id="licenseos-risk-gate">#wpbody-content > *:not(.licenseos-risk-overlay){display:none!important}</style>';
+    }, 1);
+    add_action('admin_notices', function() use ($matchPage) {
+        if (!$matchPage()) return;
+        echo '<div class="licenseos-risk-overlay notice notice-error"><p><strong>安全警告：</strong>授权组件被修改或删除，本产品全部页面已关闭。请到平台重新下载完整产品包并重新安装。</p></div>';
+    }, 1);
+}, 0);
 
 // Feature gate: dequeue frontend scripts/styles when tampered (runs outside admin_init so it works on frontend)
 add_action('wp_enqueue_scripts', function() {
@@ -1471,6 +1536,8 @@ GUARD;
         $guard = str_replace('__PRODUCT_SLUG__', $productSlug, $guard);
         $guard = str_replace('__ADMIN_PAGE_SLUG__', $adminPageSlug, $guard);
         $guard = str_replace('__OPTION_NAME__', $optionPrefix . '_license_key', $guard);
+        $guard = str_replace('__SDK_REL__', $sdkRel, $guard);
+        $guard = str_replace('__SDK_HASH__', $sdkHash, $guard);
 
         return $protectionCode . $guard;
     }
@@ -1497,6 +1564,7 @@ if (!function_exists('licenseos_check_license')) {
             'body' => json_encode([
                 'license_key' => $license_key,
                 'domain' => $_SERVER['HTTP_HOST'] ?? '',
+                'product' => '__PRODUCT_SLUG__',
             ]),
             'timeout' => 10,
         ]);
@@ -1516,6 +1584,7 @@ PROT;
         $code = str_replace('__API_URL__', $apiUrl, $code);
         $code = str_replace('__API_KEY__', $apiKey, $code);
         $code = str_replace('__OPTION_NAME__', $optionPrefix . '_license_key', $code);
+        $code = str_replace('__PRODUCT_SLUG__', $productSlug, $code);
 
         return $code;
     }
@@ -2255,6 +2324,7 @@ REQUIRE;
         // Required code markers that must exist after successful injection
         $requiredMarkers = [
             '// === LicenseOS SDK Auto-Loader ===',
+            '// SDK file integrity verification',
             'if (file_exists(__DIR__ . \'/includes/licenseos/licenseos-sdk.php\'))',
             'require_once __DIR__ . \'/includes/licenseos/licenseos-sdk.php\'',
             '// === LicenseOS Initialization Code ===',

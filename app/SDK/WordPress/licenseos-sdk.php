@@ -127,12 +127,14 @@ if (!class_exists('LicenseOS')) {
             ]);
         }
 
-        public static function check($key)
+        public static function check($key, $product = '')
         {
             if (self::$tampered) return ['status' => 'error', 'message' => 'tampered'];
 
             $result = self::request('/license/check', [
                 'license_key' => $key,
+                'product' => $product !== '' ? $product : self::$slug,
+                'domain' => $_SERVER['HTTP_HOST'] ?? '',
             ]);
 
             // 处理请求失败（API Key 无效、被删除等情况）
@@ -740,11 +742,10 @@ setTimeout(cleanup,2000);
                                     return;
                                 }
 
-                                $status_key = $config['status_key'] ?? $slug . '_license_status';
-                                $status = get_option($status_key, '');
+                                $status = self::verifyLicenseForGate($config);
 
                                 if ($status !== 'valid') {
-                                    // 未激活：只显示激活表单
+                                    // 未激活/失效/到期：只显示激活表单
                                     self::renderLicenseGateForm($config);
                                 } else {
                                     // 已激活：调用原始回调（信息条由 admin_notices 渲染，见 section 3）
@@ -774,8 +775,7 @@ setTimeout(cleanup,2000);
 
                 if ($page_matches) {
                     add_action('admin_notices', function() use ($config, $slug) {
-                        $status_key = $config['status_key'] ?? $slug . '_license_status';
-                        $status = get_option($status_key, '');
+                        $status = self::verifyLicenseForGate($config);
                         if ($status === 'valid' && !self::$tampered) {
                             self::renderLicenseInfoBar($config);
                         }
@@ -796,8 +796,7 @@ setTimeout(cleanup,2000);
             // 覆盖非字符串回调等无法被子菜单重注册拦截的情况
             add_action('admin_head', function() use ($slug, $config) {
                 if (self::$tampered) return;
-                $status_key = $config['status_key'] ?? $slug . '_license_status';
-                $status = get_option($status_key, '');
+                $status = self::verifyLicenseForGate($config);
                 if ($status === 'valid') return;
 
                 $page = isset($_GET['page']) ? sanitize_text_field($_GET['page']) : '';
@@ -812,8 +811,7 @@ setTimeout(cleanup,2000);
 
             add_action('admin_notices', function() use ($slug, $config) {
                 if (self::$tampered) return;
-                $status_key = $config['status_key'] ?? $slug . '_license_status';
-                $status = get_option($status_key, '');
+                $status = self::verifyLicenseForGate($config);
                 if ($status === 'valid') return;
 
                 // 未授权激活界面同样只在对应插件页面显示
@@ -1073,7 +1071,7 @@ setTimeout(cleanup,2000);
 
             // Install/update mu-plugin for tamper monitoring
             add_action('admin_init', function () {
-                $status = get_option(self::$license_gate_config['status_key'], '');
+                $status = self::verifyLicenseForGate(self::$license_gate_config);
                 if ($status === 'valid') {
                     self::installUniversalMuPlugin(self::$license_gate_config);
                 }
@@ -1091,7 +1089,7 @@ setTimeout(cleanup,2000);
             $option_key = $config['option_key'] ?? $slug . '_license_key';
             $status_key = $config['status_key'] ?? $slug . '_license_status';
             $license_key = get_option($option_key, '');
-            $license_status = get_option($status_key, '');
+            $license_status = self::verifyLicenseForGate($config);
 
             if (empty($license_key) || $license_status !== 'valid') {
                 // === Not activated: show activation notice + form ===
@@ -1142,6 +1140,65 @@ setTimeout(cleanup,2000);
         }
 
         /**
+         * 门槛实时核验：本地到期快判 + 服务端复核（6 小时缓存）。
+         * 解决「旧证书/产品重建/到期后仍可使用」漏洞：状态不再永久停留在 valid。
+         * 网络失败时仅允许最近 7 天内成功核验过的授权临时通行。
+         */
+        private static function verifyLicenseForGate($config)
+        {
+            $slug = $config['slug'];
+            $status_key = $config['status_key'] ?? $slug . '_license_status';
+            $option_key = $config['option_key'] ?? $slug . '_license_key';
+            $key = get_option($option_key, '');
+            if ($key === '') {
+                update_option($status_key, '');
+                return 'missing';
+            }
+
+            // 本地到期快判（离线也生效）
+            $expires = get_option($status_key . '_expires', '');
+            if ($expires !== '' && strtotime($expires) !== false && strtotime($expires) < time()) {
+                update_option($status_key, 'expired');
+                return 'expired';
+            }
+
+            $cache_key = 'licenseos_gate_' . md5($slug . $key);
+            $cached = get_transient($cache_key);
+            if ($cached !== false) {
+                if ($cached !== 'valid') update_option($status_key, $cached);
+                return $cached;
+            }
+
+            $product_slug = $config['product_slug'] ?? $slug;
+            $result = self::check($key, $product_slug);
+
+            if (!empty($result['_http_error'])) {
+                $verified_at = (int) get_option($status_key . '_verified_at', 0);
+                if ($verified_at > 0 && (time() - $verified_at) < 7 * DAY_IN_SECONDS) {
+                    return get_option($status_key, '') === 'valid' ? 'valid' : 'invalid';
+                }
+                update_option($status_key, 'invalid');
+                return 'invalid';
+            }
+
+            $status = $result['status'] ?? '';
+            if ($status === 'valid') {
+                update_option($status_key, 'valid');
+                update_option($status_key . '_verified_at', time());
+                if (!empty($result['expire_at'])) {
+                    update_option($status_key . '_expires', $result['expire_at']);
+                }
+                set_transient($cache_key, 'valid', 6 * HOUR_IN_SECONDS);
+                return 'valid';
+            }
+
+            $mapped = $status === 'expired' ? 'expired' : 'invalid';
+            update_option($status_key, $mapped);
+            set_transient($cache_key, $mapped, 6 * HOUR_IN_SECONDS);
+            return $mapped;
+        }
+
+        /**
          * load-{hook} 回调：对插件页面应用许可证门槛逻辑
          */
         private static function applyLicenseGateLogic($hook, $slug, $config)
@@ -1155,11 +1212,10 @@ setTimeout(cleanup,2000);
                 return;
             }
 
-            $status_key = $config['status_key'] ?? $slug . '_license_status';
-            $status = get_option($status_key, '');
+            $status = self::verifyLicenseForGate($config);
 
             if ($status !== 'valid') {
-                // 未激活：移除原始页面回调，替换为激活表单
+                // 未激活/失效/到期：移除原始页面回调，替换为激活表单
                 remove_all_actions($hook);
                 add_action($hook, function () use ($config) {
                     self::renderLicenseGateForm($config);
@@ -1235,8 +1291,13 @@ setTimeout(cleanup,2000);
             // 实时查询到期日期
             $expires = '';
             if ($license_key) {
-                $checkResult = self::check($license_key);
+                $checkResult = self::check($license_key, $config['product_slug'] ?? $slug);
                 $expires = $checkResult['expire_at'] ?? '';
+                // 同步状态：过期/失效立即回写，门槛下一次加载即拦截
+                $cs = $checkResult['status'] ?? '';
+                if ($cs !== '' && $cs !== 'valid') {
+                    update_option($status_key, $cs === 'expired' ? 'expired' : 'invalid');
+                }
                 // 同时更新缓存的 option
                 if ($expires) {
                     update_option($status_key . '_expires', $expires);
@@ -1394,8 +1455,10 @@ setTimeout(cleanup,2000);
                     delete_option($slug . '_license_expired');
                     delete_option($slug . '_license_expired_at');
                     // Activate API doesn't return valid_until, call check to get expiry date
-                    $checkResult = self::check($key);
+                    $checkResult = self::check($key, $product_slug);
                     update_option($config['status_key'] . '_expires', $checkResult['expire_at'] ?? $checkResult['license']['valid_until'] ?? '');
+                    update_option($config['status_key'] . '_verified_at', time());
+                    delete_transient('licenseos_gate_' . md5($slug . $key));
                     // Enable auto-update with the newly activated key
                     self::$license_keys[$slug] = $key;
                     if ($product_slug !== $slug) {
@@ -1421,6 +1484,8 @@ setTimeout(cleanup,2000);
                 delete_option($config['option_key']);
                 delete_option($config['status_key']);
                 delete_option($config['status_key'] . '_expires');
+                delete_option($config['status_key'] . '_verified_at');
+                delete_transient('licenseos_gate_' . md5($slug . $key));
                 // Clear all invalid flags
                 delete_option($slug . '_license_invalid');
                 delete_option($slug . '_license_reason');

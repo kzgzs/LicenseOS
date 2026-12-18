@@ -33,7 +33,22 @@
         </div>
         @endif
 
-        {{-- Product Type (must select first to control conditional sections) --}}
+        {{-- 第一步：上传 ZIP → 安全扫描 → 自动识别产品类型 --}}
+        <div id="zip-upload-section" class="border dark:border-gray-700 rounded-lg p-4 bg-indigo-50/50 dark:bg-indigo-900/10">
+            <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">{{ __('dev_products.zip_upload_title') }}</h2>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mb-3" id="zip-upload-hint">先上传产品 ZIP 包：自动安全扫描 → 自动识别产品类型 → 自动填入标题/描述/版本/封面，最后一键注入授权与防破解代码。</p>
+            <div class="flex items-center gap-3">
+                <label for="file-input" class="px-4 py-1.5 text-sm bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-700 cursor-pointer select-none transition-colors">
+                    {{ __('dev_products.select_file') }}
+                </label>
+                <input type="file" name="file" accept=".zip" id="file-input" class="hidden">
+                <span id="file-name" class="text-sm text-gray-500 dark:text-gray-400">{{ __('dev_products.no_file') }}</span>
+                <span id="upload-success-msg" class="hidden text-sm text-green-600 dark:text-green-400 font-medium">✓ 已上传</span>
+                <span id="parse-status" class="hidden text-sm"></span>
+            </div>
+        </div>
+
+        {{-- Product Type (上传后自动识别回填，也可手动调整) --}}
         <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('dev_products.type') }}</label>
             <select name="type" id="product-type" class="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-3 py-2" onchange="syncPlaceholders(this.value)">
@@ -58,21 +73,6 @@
                 @endforeach
             </select>
             @error('category_id') <p class="text-red-500 text-sm mt-1">{{ $message }}</p> @enderror
-        </div>
-
-        {{-- ZIP Upload Section (WP types only) --}}
-        <div id="zip-upload-section" class="border dark:border-gray-700 rounded-lg p-4 bg-indigo-50/50 dark:bg-indigo-900/10">
-            <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">{{ __('dev_products.zip_upload_title') }}</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400 mb-3" id="zip-upload-hint">{{ __('dev_products.zip_upload_hint') }}</p>
-            <div class="flex items-center gap-3">
-                <label for="file-input" class="px-4 py-1.5 text-sm bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-700 cursor-pointer select-none transition-colors">
-                    {{ __('dev_products.select_file') }}
-                </label>
-                <input type="file" name="file" accept=".zip" id="file-input" class="hidden">
-                <span id="file-name" class="text-sm text-gray-500 dark:text-gray-400">{{ __('dev_products.no_file') }}</span>
-                <span id="upload-success-msg" class="hidden text-sm text-green-600 dark:text-green-400 font-medium">✓ 已上传</span>
-                <span id="parse-status" class="hidden text-sm"></span>
-            </div>
         </div>
 
         {{-- Basic Info --}}
@@ -325,7 +325,7 @@
 
         // ZIP upload section title & hint
         if (zipUploadTitle) zipUploadTitle.textContent = typeLabel + ' ZIP';
-        if (zipUploadHint) zipUploadHint.textContent = typeLabel + ' ZIP';
+        if (zipUploadHint) zipUploadHint.textContent = typeLabel + ' ZIP：先上传 → 安全扫描 → 自动识别类型并填入标题/描述/版本/封面 → 一键注入授权与防破解。';
 
         // Metadata section title & hint
         if (metadataTitle) metadataTitle.textContent = typeLabel + ' - ' + '{{ __("dev_products.metadata_info") }}';

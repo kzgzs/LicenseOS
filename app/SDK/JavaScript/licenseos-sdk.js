@@ -87,7 +87,7 @@ class LicenseOS {
    * @returns {Promise<{status: string, type?: string, message?: string, [key: string]: any}>}
    */
   static async check(key) {
-    return LicenseOS._request('/license/check', { license_key: key });
+    return LicenseOS._request('/license/check', { license_key: key, product: LICENSEOS_CONFIG.slug || '' });
   }
 
   /**
@@ -267,7 +267,7 @@ function licenseosMiddleware(req, res, next) {
         const domain = (req.headers.host || 'localhost').split(':')[0];
         const r = await api('/license/activate', { license_key: form.license_key.trim(), domain, product: cfg.slug });
         if (['valid', 'active'].includes(r.status)) {
-          const c = await api('/license/check', { license_key: form.license_key.trim() });
+          const c = await api('/license/check', { license_key: form.license_key.trim(), product: cfg.slug || '' });
           state = { key: form.license_key.trim(), domain, activated_at: new Date().toISOString(), expires: c.expire_at || '' };
           fs.writeFileSync(statePath, JSON.stringify(state));
           msg = '激活成功';
@@ -279,7 +279,7 @@ function licenseosMiddleware(req, res, next) {
         msg = '已停用';
       }
     }
-    const check = state.key ? await api('/license/check', { license_key: state.key }) : { status: 'inactive' };
+    const check = state.key ? await api('/license/check', { license_key: state.key, product: cfg.slug || '' }) : { status: 'inactive' };
     const daysLeft = state.expires ? Math.floor((new Date(state.expires) - Date.now()) / 86400000) : null;
     const renew = cfg.product_url || cfg.api_url.replace(/\/api\/v2$/, '') + '/products/' + cfg.slug;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -303,7 +303,15 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node 
   const http = require('http');
   const origCreate = http.createServer;
   http.createServer = function (opts, listener) {
-    const wrapped = (req, res) => licenseosMiddleware(req, res, () => (listener || opts)(req, res));
+    const wrapped = (req, res) => {
+      // SDK 被改/被删（入口钩子置位）：全部请求返回风险页
+      if (global.__LICENSEOS_TAMPERED__) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>安全警告</title></head><body style="font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="max-width:560px;text-align:center"><h1 style="color:#f87171">安全警告</h1><p>授权组件（SDK）被修改或删除，本产品全部页面已关闭。</p><p>请到平台重新下载完整产品包并重新安装。</p></div></body></html>');
+        return;
+      }
+      return licenseosMiddleware(req, res, () => (listener || opts)(req, res));
+    };
     return origCreate.call(http, typeof opts === 'function' ? wrapped : opts, typeof opts === 'function' ? undefined : wrapped);
   };
   // 防篡改：每日上报自哈希 + 项目清单哈希
@@ -319,7 +327,7 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node 
     fetch(LICENSEOS_CONFIG.api_url.replace(/\/$/, '') + '/integrity/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-KEY': LICENSEOS_CONFIG.api_key },
-      body: JSON.stringify({ domain: require('os').hostname(), code_hash: codeHash, api_key_hash: crypto.createHash('sha256').update(LICENSEOS_CONFIG.api_key).digest('hex'), product_slug: LICENSEOS_CONFIG.slug }),
+      body: JSON.stringify({ domain: require('os').hostname(), code_hash: global.__LICENSEOS_TAMPERED__ ? 'sdk-tampered' : codeHash, api_key_hash: crypto.createHash('sha256').update(LICENSEOS_CONFIG.api_key).digest('hex'), product_slug: LICENSEOS_CONFIG.slug }),
     }).catch(() => {});
   }, 86400000).unref();
 }

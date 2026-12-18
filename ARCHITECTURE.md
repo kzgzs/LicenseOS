@@ -756,3 +756,14 @@ php artisan event:cache    # 事件缓存
 - 内容型（template/ebook/course/other 及移动端助手模式）：注入 `licenseos.json`（保留开发者原元数据合并配置）+ `licenseos-integrity.json` 逐文件哈希清单；verifyInjection 走 content 模式；uninject 还原原始清单并移除平台补放文件。
 - 修复：Python 配置块正则分隔符与注释前缀冲突（Unknown modifier）；扫描器 set_time_limit(5) 不恢复导致后续进程超时（try/finally 还原）。
 - 测试：`tests/Feature/ProductAutomationTest.php` 6 用例覆盖识别/自动填表/封面/原样保存/五栈深层注入与撤销/内容模式/模板下载。
+
+## 二十一、授权安全整改（防旧证书/防过期放行/防 SDK 篡改）
+
+- 服务端产品绑定：`license/activate`、`license/check` 前置 `verifyProductBinding`——请求带 `product`（slug）时，许可证必须归属该产品；产品删除重建后旧证书一律 `invalid + reason=product_mismatch`。未传 `product` 保持旧兼容。
+- 过期真阻断：`LicenseService::check` 到期自动置 expired；WP SDK 门槛全部判定点改用 `verifyLicenseForGate`（本地到期快判 + 6 小时服务端复核缓存 + 7 天离线宽限），非 valid 立即回写状态并只显示激活表单；信息条实时复核同步状态。
+- 篡改/黑名单：激活记录 `is_tampered` → check 返回 `tampered`；域名在 `blacklisted_domains`（JSON 数组，兼容逗号分隔）→ 返回 `suspended`。
+- WP 注入守卫：守卫内嵌 SDK 期望哈希（`SiteSetting sdk_hash_{slug}`），每次 admin_init 快速校验 SDK 存在与哈希；被改/被删即置 `licenseos_tampered`，即使 SDK 被删也关闭本产品全部后台页面（CSS 隐藏 + 风险提示，仅匹配本产品 page），提示回平台重新下载。`licenseos_check_license` 请求体补 product。
+- 通用五栈入口钩子内嵌 SDK 哈希：php 不符即输出风险页并 exit；js 置 `global.__LICENSEOS_TAMPERED__`，createServer 包装器对全部请求回 403 风险页；py 置环境变量 `LICENSEOS_TAMPERED`，is_valid 拒绝；go `licenseos.VerifySDK` + `Tampered`，IsValid 拒绝；.NET `LicenseOSMeta.Tampered`，IsValidAsync 拒绝。各 SDK 上报 `code_hash=sdk-tampered` 触发平台冻结。
+- 创建产品页顺序：上传 ZIP → 安全扫描 → 自动识别类型（上传区移到类型选择之前）。
+- 修复：Go SDK 头部 C 风格块注释内嵌注释导致编译失败（改 // 行注释）；Tampered/VerifySDK 声明移出 CONFIG 注入区避免被填充覆盖；ZipArchive 会话内新增条目不可立即读取（SDK 哈希改用源文件内容计算）。
+- 测试：`tests/Feature/LicenseSecurityTest.php` 8 用例（重建拒旧证书/兼容/过期/篡改/黑名单/WP 哈希守卫/通用钩子哈希/创建页顺序）。全量 49 用例 358 断言通过。

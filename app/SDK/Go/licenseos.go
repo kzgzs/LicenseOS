@@ -1,15 +1,13 @@
-/**
- * LicenseOS Go SDK v1.0
- *
- * 适用于：Go Script、Go Source Code
- *
- * 使用方法：
- *   import "github.com/yourorg/licenseos-sdk-go"
- *
- *   client := licenseos.New("https://your-api.com", "your-api-key")
- *   result, _ := client.Activate("LICENSE-KEY", "my-domain.com")
- *   if client.IsValid() { /* 允许使用 */ }
- */
+// LicenseOS Go SDK v1.0
+//
+// 适用于：Go Script、Go Source Code
+//
+// 使用方法：
+//   import "github.com/yourorg/licenseos-sdk-go"
+//
+//   client := licenseos.New("https://your-api.com", "your-api-key")
+//   result, _ := client.Activate("LICENSE-KEY", "my-domain.com")
+//   if client.IsValid() { /* 允许使用 */ }
 package licenseos
 
 import (
@@ -27,8 +25,19 @@ import (
 // LICENSEOS-CONFIG-BEGIN（一键注入时平台填实；干净包为空，不启用）
 var ConfigJSON = ""
 var ManifestJSON = ""
-
 // LICENSEOS-CONFIG-END
+
+// Tampered：入口钩子检测到 SDK 被改/被删时置真；IsValid 拒绝、上报标记
+var Tampered bool
+
+// VerifySDK：入口钩子调用，校验 SDK 文件存在且哈希与注入时一致
+func VerifySDK(path, expected string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)) == expected
+}
 
 // Run 防篡改上报：配置块自哈希（编译态常量），每日限频；被改/被删即平台标记篡改冻结。
 func Run() {
@@ -43,6 +52,9 @@ func Run() {
 	key, _ := cfg["api_key"].(string)
 	slug, _ := cfg["slug"].(string)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(ConfigJSON)))
+	if Tampered {
+		hash = "sdk-tampered"
+	}
 	keyHash := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 	body, _ := json.Marshal(map[string]string{"domain": hostname(), "code_hash": hash, "api_key_hash": keyHash, "product_slug": slug})
 	for {
@@ -104,12 +116,22 @@ func (c *Client) Activate(licenseKey, domain string) (map[string]interface{}, er
 }
 
 func (c *Client) IsValid() bool {
+	if Tampered {
+		return false
+	}
 	if c.LicenseKey == "" {
 		return false
 	}
-	result, err := c.apiPost("/api/v2/license/check", map[string]interface{}{
-		"license_key": c.LicenseKey,
-	})
+	payload := map[string]interface{}{"license_key": c.LicenseKey}
+	if ConfigJSON != "" {
+		var cfg map[string]interface{}
+		if json.Unmarshal([]byte(ConfigJSON), &cfg) == nil {
+			if slug, _ := cfg["slug"].(string); slug != "" {
+				payload["product"] = slug
+			}
+		}
+	}
+	result, err := c.apiPost("/api/v2/license/check", payload)
 	if err != nil {
 		return false
 	}
