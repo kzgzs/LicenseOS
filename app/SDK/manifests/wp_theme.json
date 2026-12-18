@@ -1,0 +1,31 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "GPL-2.0-or-later",
+    "cover": "",
+    "type": "wp_theme",
+    "entry_file": "functions.php",
+    "sdk": {
+        "source": "app/SDK/WordPress/licenseos-sdk.php",
+        "path": "includes/licenseos/licenseos-sdk.php",
+        "integration": "auto"
+    },
+    "requires": {
+        "wordpress": ">=6.0",
+        "php": ">=7.4"
+    },
+    "protection": [
+        "sdk",
+        "theme_license_gate",
+        "integrity_guard",
+        "theme_auto_update"
+    ],
+    "notes": "style.css 需含 Theme Name 头部；封面放 assets/banner-772x250.png 或 screenshot.png"
+}

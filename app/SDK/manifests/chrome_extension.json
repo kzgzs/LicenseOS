@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "chrome_extension",
+    "entry_file": "manifest.json",
+    "sdk": {
+        "source": "app/SDK/JavaScript/licenseos-sdk.js",
+        "path": "lib/licenseos/licenseos-sdk.js",
+        "integration": "auto"
+    },
+    "requires": {
+        "manifest_version": 3
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook"
+    ],
+    "notes": "manifest.json 需含 manifest_version 与 background/content_scripts/action 之一"
+}

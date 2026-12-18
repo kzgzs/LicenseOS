@@ -231,7 +231,7 @@
     </script>
     @endif
     <nav class="sticky top-0 z-50 bg-white dark:bg-gray-800 shadow-sm border-b dark:border-gray-700 transition-colors" x-data="{ mobileMenu: false }">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="w-full px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between h-16 items-center">
                 {{-- Left: Logo + Desktop Menu --}}
                 <div class="flex items-center space-x-6">
@@ -239,42 +239,44 @@
                         $siteName = \App\Models\SiteSetting::get('site_name', config('app.name', 'Platform'));
                         $siteName = (__($siteName) !== $siteName) ? __($siteName) : $siteName;
                     @endphp
-                    <a href="{{ route('home') }}" data-nav-sound class="flex items-center space-x-2 shrink-0">
-                        @if($logo = \App\Models\SiteSetting::get('site_logo'))
-                            <img src="{{ str_starts_with($logo, 'http') ? $logo : asset('storage/' . $logo) }}" alt="{{ $siteName }}" class="h-8 w-auto">
-                        @endif
-                        <span class="text-xl font-bold text-indigo-600 dark:text-indigo-400">{{ $siteName }}</span>
-                        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 dark:bg-gray-700 dark:text-indigo-300 border border-indigo-100 dark:border-gray-600">{{ config('app.version') }}</span>
-                    </a>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <a href="{{ route('home') }}" data-nav-sound class="flex items-center space-x-2 shrink-0">
+                            @if($logo = \App\Models\SiteSetting::get('site_logo'))
+                                <img src="{{ str_starts_with($logo, 'http') ? $logo : asset('storage/' . $logo) }}" alt="{{ $siteName }}" class="h-8 w-auto">
+                            @endif
+                            <span class="text-xl font-bold text-indigo-600 dark:text-indigo-400">{{ $siteName }}</span>
+                        </a>
+                        <span class="shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 dark:bg-gray-700 dark:text-indigo-300 border border-indigo-100 dark:border-gray-600">{{ config('app.version') }}</span>
+                    </div>
 
                     {{-- Desktop nav items (hidden on mobile) --}}
                     <div class="hidden md:flex items-center space-x-4">
                         @php $navItems = \App\Models\NavigationItem::getMenu('header'); @endphp
                         @foreach($navItems as $item)
                             @php $label = (__($item['label']) !== $item['label']) ? __($item['label']) : $item['label']; @endphp
-                            @if(empty($item['children']))
+                            @if(empty($item['children']) && !str_contains($item['url'], '/marketplace'))
                                 @php $isActive = request()->is(ltrim($item['url'], '/') ?: '/') || request()->url() === $item['url']; @endphp
                                 <a href="{{ $item['url'] }}" target="{{ $item['target'] ?? '_self' }}" data-nav-sound
                                    class="{{ $isActive ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
                                     {{ $label }}
                                 </a>
-                                {{-- Inject Talent Market & Bidding Market after Marketplace --}}
-                                @if(str_contains($item['url'], '/marketplace') && \App\Models\SiteSetting::get('freelance_enabled', '0') === '1')
-                                    <a href="{{ route('projects.talent') }}" data-nav-sound class="{{ request()->routeIs('projects.talent') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
-                                        {{ __('nav.talent_market') }}
-                                    </a>
-                                    <a href="{{ route('projects.index') }}" data-nav-sound class="{{ request()->routeIs('projects.index') || request()->routeIs('projects.show') || request()->routeIs('projects.create') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
-                                        {{ __('nav.bidding_market') }}
-                                    </a>
-                                @endif
                             @else
-                                @php $groupActive = collect($item['children'])->contains(fn($c) => request()->is(ltrim($c['url'], '/')) || request()->url() === $c['url']); @endphp
+                                @php $isMarketplace = str_contains($item['url'], '/marketplace'); @endphp
+                                @php $groupActive = collect($item['children'])->contains(fn($c) => request()->is(ltrim($c['url'], '/')) || request()->url() === $c['url']) || ($isMarketplace && request()->routeIs('pro-market.*')); @endphp
                                 <div class="relative group">
-                                    <button data-nav-sound class="{{ $groupActive ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white' }} text-base flex items-center">
-                                        {{ $label }}
-                                        <svg class="ml-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-                                    </button>
-                                    <div class="absolute left-0 mt-2 w-48 bg-white dark:bg-gray-700 rounded-md shadow-lg py-1 z-50 hidden group-hover:block">
+                                    @if($isMarketplace)
+                                        <a href="{{ $item['url'] }}" data-nav-sound class="{{ $groupActive ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white' }} text-base flex items-center">
+                                            {{ $label }}
+                                            <svg class="ml-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                                        </a>
+                                    @else
+                                        <button data-nav-sound class="{{ $groupActive ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white' }} text-base flex items-center">
+                                            {{ $label }}
+                                            <svg class="ml-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                                        </button>
+                                    @endif
+                                    <div class="absolute left-0 top-full pt-2 w-48 z-50 hidden group-hover:block">
+                                        <div class="bg-white dark:bg-gray-700 rounded-md shadow-lg py-1">
                                         @foreach($item['children'] as $child)
                                             @php $childActive = request()->is(ltrim($child['url'], '/')) || request()->url() === $child['url']; @endphp
                                             @php $childLabel = (__($child['label']) !== $child['label']) ? __($child['label']) : $child['label']; @endphp
@@ -283,12 +285,30 @@
                                                 {{ $childLabel }}
                                             </a>
                                         @endforeach
+                                        @if($isMarketplace)
+                                            <a href="{{ route('pro-market.index') }}" data-nav-sound
+                                               class="block px-4 py-2 text-sm {{ request()->routeIs('pro-market.*') ? 'text-indigo-600 font-semibold bg-indigo-50 dark:bg-gray-600' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-600' }}">
+                                                {{ __('sales.market_short') }}
+                                            </a>
+                                        @endif
+                                        </div>
                                     </div>
                                 </div>
+                                @if($isMarketplace && \App\Models\SiteSetting::get('freelance_enabled', '0') === '1')
+                                    <a href="{{ route('projects.talent') }}" data-nav-sound class="{{ request()->routeIs('projects.talent') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
+                                        {{ __('nav.talent_market') }}
+                                    </a>
+                                    <a href="{{ route('projects.index') }}" data-nav-sound class="{{ request()->routeIs('projects.index') || request()->routeIs('projects.show') || request()->routeIs('projects.create') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
+                                        {{ __('nav.bidding_market') }}
+                                    </a>
+                                @endif
                             @endif
                         @endforeach
                         <a href="{{ route('docs') }}" data-nav-sound class="{{ request()->routeIs('docs') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
                             {{ __('nav.documentation') }}
+                        </a>
+                        <a href="{{ route('sales.apply') }}" data-nav-sound class="{{ request()->routeIs('sales.apply') ? 'text-indigo-600 font-semibold border-b-2 border-indigo-600' : 'text-gray-600 dark:text-gray-300' }} hover:text-gray-900 dark:hover:text-white text-base pb-1">
+                            {{ __('sales.apply_short') }}
                         </a>
                     </div>
                 </div>
@@ -354,12 +374,17 @@
                                     {{ __('nav.affiliate') }}
                                 </a>
                                 <a href="{{ route('pro-market.index') }}" data-nav-sound class="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-gray-600 hover:text-indigo-600 dark:hover:text-indigo-400 {{ request()->routeIs('pro-market.*') ? 'bg-indigo-50 text-indigo-600 font-semibold' : '' }}">
-                                    {{ __('sales.market_title') }}
+                                    {{ __('sales.market_short') }}
                                 </a>
                                 @php $navSalesProfile = auth()->user()->salesProfile; @endphp
-                                <a href="{{ $navSalesProfile && $navSalesProfile->isActive() ? route('sales.dashboard') : route('sales.apply') }}" data-nav-sound class="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-gray-600 hover:text-indigo-600 dark:hover:text-indigo-400 {{ request()->routeIs('sales.*') ? 'bg-indigo-50 text-indigo-600 font-semibold' : '' }}">
-                                    {{ $navSalesProfile && $navSalesProfile->isActive() ? __('sales.workbench_title') : __('sales.apply_title') }}
+                                <a href="{{ route('sales.apply') }}" data-nav-sound class="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-gray-600 hover:text-indigo-600 dark:hover:text-indigo-400 {{ request()->routeIs('sales.apply') ? 'bg-indigo-50 text-indigo-600 font-semibold' : '' }}">
+                                    {{ __('sales.apply_short') }}
                                 </a>
+                                @if($navSalesProfile && $navSalesProfile->isActive())
+                                    <a href="{{ route('sales.dashboard') }}" data-nav-sound class="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-gray-600 hover:text-indigo-600 dark:hover:text-indigo-400 {{ request()->routeIs('sales.*') && !request()->routeIs('sales.apply') ? 'bg-indigo-50 text-indigo-600 font-semibold' : '' }}">
+                                        {{ __('sales.workbench_title') }}
+                                    </a>
+                                @endif
                                 @if(\App\Models\SiteSetting::get('ticket_enabled', '0') === '1')
                                 <a href="{{ route('tickets.index') }}" data-nav-sound class="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-gray-600 hover:text-indigo-600 dark:hover:text-indigo-400 {{ request()->routeIs('tickets.*') ? 'bg-indigo-50 text-indigo-600 font-semibold' : '' }}">
                                     {{ __('nav.tickets') }}
@@ -479,21 +504,12 @@
                 @php $navItems = \App\Models\NavigationItem::getMenu('header'); @endphp
                 @foreach($navItems as $item)
                     @php $label = (__($item['label']) !== $item['label']) ? __($item['label']) : $item['label']; @endphp
-                    @if(empty($item['children']))
+                    @if(empty($item['children']) && !str_contains($item['url'], '/marketplace'))
                         @php $isActive = request()->is(ltrim($item['url'], '/') ?: '/') || request()->url() === $item['url']; @endphp
                         <a href="{{ $item['url'] }}" target="{{ $item['target'] ?? '_self' }}"
                            class="block px-3 py-2 rounded-md text-sm {{ $isActive ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-gray-700 dark:text-gray-200' }} hover:bg-gray-100 dark:hover:bg-gray-700">
                             {{ $label }}
                         </a>
-                        {{-- Inject Talent Market & Bidding Market after Marketplace --}}
-                        @if(str_contains($item['url'], '/marketplace') && \App\Models\SiteSetting::get('freelance_enabled', '0') === '1')
-                            <a href="{{ route('projects.talent') }}" class="block px-3 py-2 rounded-md text-sm {{ request()->routeIs('projects.talent') ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-gray-700 dark:text-gray-200' }} hover:bg-gray-100 dark:hover:bg-gray-700">
-                                {{ __('nav.talent_market') }}
-                            </a>
-                            <a href="{{ route('projects.index') }}" class="block px-3 py-2 rounded-md text-sm {{ request()->routeIs('projects.index') || request()->routeIs('projects.show') || request()->routeIs('projects.create') ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-gray-700 dark:text-gray-200' }} hover:bg-gray-100 dark:hover:bg-gray-700">
-                                {{ __('nav.bidding_market') }}
-                            </a>
-                        @endif
                     @else
                         <div class="rounded-md" x-data="{ open: false }">
                             <button @click="open = !open" class="w-full flex items-center justify-between px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">
@@ -501,6 +517,9 @@
                                 <svg class="h-4 w-4 transition-transform" :class="{ 'rotate-180': open }" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                             </button>
                             <div x-show="open" class="pl-6 space-y-1">
+                                @if(str_contains($item['url'], '/marketplace'))
+                                    <a href="{{ $item['url'] }}" class="block px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded">{{ $label }}</a>
+                                @endif
                                 @foreach($item['children'] as $child)
                                     @php $childActive = request()->is(ltrim($child['url'], '/')) || request()->url() === $child['url']; @endphp
                                     @php $childLabel = (__($child['label']) !== $child['label']) ? __($child['label']) : $child['label']; @endphp
@@ -509,6 +528,13 @@
                                         {{ $childLabel }}
                                     </a>
                                 @endforeach
+                                @if(str_contains($item['url'], '/marketplace'))
+                                    <a href="{{ route('pro-market.index') }}" class="block px-3 py-1.5 text-sm {{ request()->routeIs('pro-market.*') ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300' }} hover:bg-gray-50 dark:hover:bg-gray-700 rounded">{{ __('sales.market_short') }}</a>
+                                    @if(\App\Models\SiteSetting::get('freelance_enabled', '0') === '1')
+                                        <a href="{{ route('projects.talent') }}" class="block px-3 py-1.5 text-sm {{ request()->routeIs('projects.talent') ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300' }} hover:bg-gray-50 dark:hover:bg-gray-700 rounded">{{ __('nav.talent_market') }}</a>
+                                        <a href="{{ route('projects.index') }}" class="block px-3 py-1.5 text-sm {{ request()->routeIs('projects.index') || request()->routeIs('projects.show') ? 'text-indigo-600 font-semibold' : 'text-gray-600 dark:text-gray-300' }} hover:bg-gray-50 dark:hover:bg-gray-700 rounded">{{ __('nav.bidding_market') }}</a>
+                                    @endif
+                                @endif
                             </div>
                         </div>
                     @endif
@@ -516,6 +542,7 @@
                 <a href="{{ route('docs') }}" class="block px-3 py-2 rounded-md text-sm {{ request()->routeIs('docs') ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-gray-700 dark:text-gray-200' }} hover:bg-gray-100 dark:hover:bg-gray-700">
                     {{ __('nav.documentation') }}
                 </a>
+                <a href="{{ route('sales.apply') }}" class="block px-3 py-2 rounded-md text-sm {{ request()->routeIs('sales.apply') ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-gray-700 dark:text-gray-200' }} hover:bg-gray-100 dark:hover:bg-gray-700">{{ __('sales.apply_short') }}</a>
 
                 {{-- Mobile user menu --}}
                 @auth
@@ -525,9 +552,12 @@
                         <a href="{{ route('my-licenses') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('nav.my_licenses') }}</a>
                         <a href="{{ route('my-orders') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('nav.my_orders') }}</a>
                         <a href="{{ route('affiliate.index') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('nav.affiliate') }}</a>
-                        <a href="{{ route('pro-market.index') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('sales.market_title') }}</a>
+                        <a href="{{ route('pro-market.index') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('sales.market_short') }}</a>
                         @php $mobileSalesProfile = $user->salesProfile; @endphp
-                        <a href="{{ $mobileSalesProfile && $mobileSalesProfile->isActive() ? route('sales.dashboard') : route('sales.apply') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ $mobileSalesProfile && $mobileSalesProfile->isActive() ? __('sales.workbench_title') : __('sales.apply_title') }}</a>
+                        <a href="{{ route('sales.apply') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('sales.apply_short') }}</a>
+                        @if($mobileSalesProfile && $mobileSalesProfile->isActive())
+                            <a href="{{ route('sales.dashboard') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('sales.workbench_title') }}</a>
+                        @endif
                         @if(\App\Models\SiteSetting::get('freelance_enabled', '0') === '1')
                             <a href="{{ route('projects.contracts') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('project.my_contracts') }}</a>
                             <a href="{{ route('projects.disputes') }}" class="block px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md">{{ __('dispute.my_disputes') }}</a>
@@ -563,7 +593,7 @@
         </div>
     </nav>
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
+    <main class="w-full px-4 sm:px-6 lg:px-8 py-8 flex-1">
         @if(session('success'))
             <div class="mb-4 p-4 bg-green-50 text-green-700 rounded-lg">{{ session('success') }}</div>
         @endif
@@ -574,7 +604,7 @@
     </main>
 
     <footer class="border-t dark:border-gray-700 bg-white dark:bg-gray-800 mt-12 transition-colors">
-        <div class="max-w-7xl mx-auto px-4 py-6">
+        <div class="w-full px-4 sm:px-6 lg:px-8 py-6">
             @php
                 $footerItems = \App\Models\NavigationItem::getMenu('footer');
             @endphp

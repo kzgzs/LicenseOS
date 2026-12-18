@@ -1,0 +1,26 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "template",
+    "entry_file": "index.html",
+    "sdk": {
+        "source": null,
+        "path": null,
+        "integration": "none"
+    },
+    "requires": [],
+    "protection": [
+        "config_manifest",
+        "integrity_manifest"
+    ],
+    "notes": "静态模板无运行时 SDK；注入 licenseos.json 配置与逐文件完整性清单，配合平台下载 gating 保护"
+}

@@ -1,0 +1,26 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "course",
+    "entry_file": "",
+    "sdk": {
+        "source": null,
+        "path": null,
+        "integration": "none"
+    },
+    "requires": [],
+    "protection": [
+        "config_manifest",
+        "integrity_manifest"
+    ],
+    "notes": "视频课程包；注入配置与完整性清单，播放与下载由平台授权链路控制"
+}

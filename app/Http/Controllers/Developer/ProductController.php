@@ -17,7 +17,9 @@ use App\Models\Tenant;
 use App\Models\UpdatePackage;
 use App\Models\View;
 use App\Services\LicenseProtectionInjector;
+use App\Services\ProductAssetExtractorService;
 use App\Services\ProductStorageService;
+use App\Services\ProductTypeDetectorService;
 use App\Services\WpPluginParserService;
 use App\Services\ZipSecurityScannerService;
 use Illuminate\Http\Request;
@@ -69,6 +71,7 @@ class ProductController extends Controller
             'version' => 'nullable|string|max:20',
             'file' => 'nullable|file|mimes:zip|max:102400',
             'cover_image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+            'auto_cover_path' => ['nullable', 'string', 'regex:/^covers\/auto\/[A-Za-z0-9._-]+$/'],
             // WP metadata fields (from ZIP auto-parse)
             'author' => 'nullable|string|max:255',
             'author_profile' => 'nullable|url|max:500',
@@ -168,7 +171,7 @@ class ProductController extends Controller
                         $zip->close();
                         $m = $mj !== false ? json_decode($mj, true) : null;
                         if (is_array($m)) {
-                            foreach (['name', 'slug', 'version', 'description'] as $k) {
+                            foreach (['name', 'slug', 'version', 'description', 'short_description', 'author'] as $k) {
                                 if (!empty($m[$k]) && empty($validated[$k])) {
                                     $validated[$k] = $m[$k];
                                 }
@@ -196,12 +199,15 @@ class ProductController extends Controller
             $productData['version'] = $metadata['version'] ?? '1.0.0';
         }
 
-        unset($productData['file'], $productData['pricing_tiers'], $productData['cover_image'], $productData['featured'], $productData['reviews_enabled']);
+        unset($productData['file'], $productData['pricing_tiers'], $productData['cover_image'], $productData['auto_cover_path'], $productData['featured'], $productData['reviews_enabled']);
 
         // Upload cover image if provided
         $coverImagePath = null;
         if ($request->hasFile('cover_image')) {
             $coverImagePath = $request->file('cover_image')->store('covers', 'public');
+        } elseif (!empty($validated['auto_cover_path']) && Storage::disk('public')->exists($validated['auto_cover_path'])) {
+            // 自动提取的封面（上传 zip 时从包内 assets/cover 等约定位置提取）
+            $coverImagePath = $validated['auto_cover_path'];
         }
 
         // Build pricing_tiers JSON from form input
@@ -640,38 +646,82 @@ class ProductController extends Controller
         ]);
 
         try {
-            // 非 WP 包：优先读根目录 licenseos.json 清单（名称/版本/slug/描述自动填项）
-            $zipProbe = new \ZipArchive();
-            if ($zipProbe->open($request->file('file')->getRealPath()) === true) {
-                $mj = $zipProbe->getFromName('licenseos.json');
-                $zipProbe->close();
-                if ($mj !== false) {
-                    $m = json_decode($mj, true);
-                    if (is_array($m) && !empty($m['name'])) {
-                        return response()->json(['success' => true, 'metadata' => [
-                            'name' => $m['name'],
-                            'version' => $m['version'] ?? null,
-                            'description' => $m['description'] ?? null,
-                            'short_description' => $m['short_description'] ?? null,
-                            'slug' => $m['slug'] ?? null,
-                            'readme_found' => true,
-                        ]]);
-                    }
+            $path = $request->file('file')->getRealPath();
+
+            // 1) 自动识别产品类型（licenseos.json 声明 > WP 头部 > 技术栈特征）
+            $detected = app(ProductTypeDetectorService::class)->detect($path);
+            $type = $detected['type'];
+
+            // 2) 元数据：licenseos.json 清单优先；WP 走官方头部 + readme 解析
+            $metadata = [];
+            if (!empty($detected['manifest']['name'])) {
+                $m = $detected['manifest'];
+                $metadata = [
+                    'name' => $m['name'],
+                    'version' => $m['version'] ?? null,
+                    'description' => $m['description'] ?? null,
+                    'short_description' => $m['short_description'] ?? null,
+                    'slug' => $m['slug'] ?? null,
+                    'author' => $m['author'] ?? null,
+                    'readme_found' => true,
+                ];
+            } elseif (in_array($type, ['wp_plugin', 'wp_theme'], true)) {
+                try {
+                    $metadata = app(WpPluginParserService::class)->parse($request->file('file'));
+                } catch (\Exception $e) {
+                    Log::warning('ZIP 解析失败', ['error' => $e->getMessage()]);
                 }
             }
-            $parser = app(WpPluginParserService::class);
-            $metadata = $parser->parse($request->file('file'));
+
+            // 3) 包内无元数据时按类型模板兜底（名称取自文件名，版本默认 1.0.0）
+            $fallback = false;
+            if (empty($metadata['name'])) {
+                $fallback = true;
+                $base = pathinfo($request->file('file')->getClientOriginalName(), PATHINFO_FILENAME);
+                $name = trim((string) preg_replace('/[-_]+/', ' ', $base));
+                $metadata['name'] = $name !== '' ? $name : '未命名产品';
+                $metadata['version'] = $metadata['version'] ?? '1.0.0';
+            }
+
+            // 4) 封面自动提取（WP assets 约定 / cover、banner、icon、screenshot 约定）
+            $cover = app(ProductAssetExtractorService::class)->extractCover($path, $type);
+            if ($cover) {
+                $metadata['cover_url'] = $cover['url'];
+                $metadata['cover_path'] = $cover['path'];
+            }
+
+            $metadata['detected_type'] = $type;
+            $metadata['detection_reason'] = $detected['reason'];
+            $metadata['metadata_fallback'] = $fallback;
+            $metadata['manifest_template_url'] = route('developer.products.manifest-template', ['type' => $type]);
 
             Log::info('parseZip AJAX result', [
+                'detected_type' => $type,
                 'readme_found' => $metadata['readme_found'] ?? 'N/A',
-                'has_installation' => !empty($metadata['installation']),
-                'has_faq' => !empty($metadata['faq']),
+                'fallback' => $fallback,
+                'cover' => $cover['path'] ?? null,
             ]);
 
             return response()->json(['success' => true, 'metadata' => $metadata]);
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'error' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * 下载指定产品类型的 licenseos.json 清单模板（放入 zip 根目录可被自动识别）。
+     */
+    public function manifestTemplate(Request $request)
+    {
+        $type = (string) $request->query('type', 'other');
+        if (!array_key_exists($type, Product::TYPES)) {
+            abort(404);
+        }
+        $file = base_path('app/SDK/manifests/' . $type . '.json');
+        if (!is_file($file)) {
+            abort(404);
+        }
+        return response()->download($file, 'licenseos.json', ['Content-Type' => 'application/json']);
     }
 
     /**

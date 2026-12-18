@@ -37,9 +37,9 @@ class CaptchaController extends Controller
             imageline($image, random_int(0, $width), random_int(0, $height), random_int(0, $width), random_int(0, $height), $lineColor);
         }
 
-        // 大号字符：内置 5 号字体（9x15）放大到 26x42，清晰易读
-        $charW = 26;
-        $charH = 42;
+        // 大号字符：内置 5 号字体（9x15）放大到 20x30，清晰且不过分夸张
+        $charW = 20;
+        $charH = 30;
         $x = 10;
         for ($i = 0; $i < $length; $i++) {
             $tile = imagecreatetruecolor(9, 15);
@@ -47,7 +47,7 @@ class CaptchaController extends Controller
             imagefilledrectangle($tile, 0, 0, 8, 14, $tileBg);
             $tileFg = imagecolorallocate($tile, random_int(15, 90), random_int(15, 90), random_int(15, 90));
             imagestring($tile, 5, 0, 0, $code[$i], $tileFg);
-            $y = random_int(6, 14);
+            $y = random_int(12, 22);
             imagecopyresampled($image, $tile, $x, $y, 0, 0, $charW, $charH, 9, 15);
             imagedestroy($tile);
             $x += 38;

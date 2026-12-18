@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "figma_plugin",
+    "entry_file": "manifest.json",
+    "sdk": {
+        "source": "app/SDK/Figma/licenseos-sdk.ts",
+        "path": "src/licenseos/licenseos-sdk.ts",
+        "integration": "manual"
+    },
+    "requires": {
+        "figma_api": ">=1.0"
+    },
+    "protection": [
+        "config_manifest",
+        "integrity_manifest",
+        "sdk_helper"
+    ],
+    "notes": "manifest.json 需含 editorType；SDK 助手由平台放入深层目录，需在 code.ts 中手动引入对接"
+}

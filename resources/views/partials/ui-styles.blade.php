@@ -65,6 +65,11 @@ html.dark .ui-style-menu { background: #1f2937; color: #f3f4f6; border-color: #3
 .ui-style-dot { width: .8rem; height: .8rem; border-radius: 9999px; flex-shrink: 0; border: 1px solid rgba(128,128,128,.4); }
 .ui-style-slot-full .ui-style-btn { width: 100%; justify-content: flex-start; border-radius: 8px; padding: .5rem .75rem; }
 .ui-style-slot-full .ui-style-menu { left: 0; right: auto; }
+
+/* ===== 后台品牌版本号徽标（小号、紧贴标题、不带链接） ===== */
+.fi-brand-version { font-size: .625rem; font-weight: 600; line-height: 1; padding: .15rem .35rem; margin-left: .3rem; border-radius: 9999px; border: 1px solid rgba(128,128,128,.35); color: #6b7280; vertical-align: middle; white-space: nowrap; flex-shrink: 0; }
+html.dark .fi-brand-version { color: #9ca3af; }
+.fi-sidebar-header .fi-logo { white-space: nowrap; }
 </style>
 <script>
 window.UiStyles = (function () {
@@ -128,6 +133,13 @@ window.UiStyles = (function () {
     document.addEventListener('livewire:navigated', function () {
         document.querySelectorAll('[data-ui-style-slot]').forEach(render);
     });
+    // 版本号徽标虽在品牌区内，但点击不触发链接跳转
+    document.addEventListener('click', function (e) {
+        if (e.target.closest && e.target.closest('.fi-brand-version')) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
     return { set: set, current: current, list: list };
 })();
 </script>

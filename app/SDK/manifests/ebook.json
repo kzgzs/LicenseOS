@@ -1,0 +1,26 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "ebook",
+    "entry_file": "",
+    "sdk": {
+        "source": null,
+        "path": null,
+        "integration": "none"
+    },
+    "requires": [],
+    "protection": [
+        "config_manifest",
+        "integrity_manifest"
+    ],
+    "notes": "PDF/EPUB 内容包；注入配置与完整性清单，防篡改与二次分发由平台下载链路控制"
+}

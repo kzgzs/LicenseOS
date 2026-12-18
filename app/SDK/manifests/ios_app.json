@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "ios_app",
+    "entry_file": "Info.plist",
+    "sdk": {
+        "source": "app/SDK/iOS/LicenseOSHelper.swift",
+        "path": "Sources/LicenseOS/LicenseOSHelper.swift",
+        "integration": "manual"
+    },
+    "requires": {
+        "deployment_target": "13.0"
+    },
+    "protection": [
+        "config_manifest",
+        "integrity_manifest",
+        "sdk_helper"
+    ],
+    "notes": "SDK 助手类由平台放入深层目录，需在应用启动处手动调用其初始化方法完成对接"
+}

@@ -41,6 +41,10 @@
                     <option value="{{ $value }}" {{ old('type') === $value ? 'selected' : '' }}>{{ __($label) }}</option>
                 @endforeach
             </select>
+            <div class="flex items-center gap-3 mt-1">
+                <span id="type-detect-badge" class="hidden text-xs text-green-600 dark:text-green-400"></span>
+                <a id="manifest-template-link" href="{{ route('developer.products.manifest-template', ['type' => 'other']) }}" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline">下载 licenseos.json 清单模板</a>
+            </div>
             @error('type') <p class="text-red-500 text-sm mt-1">{{ $message }}</p> @enderror
         </div>
 
@@ -98,6 +102,17 @@
         <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('dev_products.description') }}</label>
             <textarea name="description" id="field-description" rows="4" class="w-full border dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-3 py-2">{{ old('description') }}</textarea>
+        </div>
+
+        {{-- 产品封面：上传 zip 时自动提取，可手动覆盖 --}}
+        <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">产品封面 <span class="text-xs text-gray-400">（上传 ZIP 后自动提取包内 banner/cover/icon，可手动覆盖）</span></label>
+            <div class="flex items-center gap-3">
+                <img id="cover-auto-preview" src="" alt="封面预览" class="hidden h-16 w-auto rounded border dark:border-gray-600 object-cover">
+                <input type="file" name="cover_image" accept="image/jpeg,image/png,image/webp" class="text-sm text-gray-600 dark:text-gray-300">
+            </div>
+            <input type="hidden" name="auto_cover_path" id="auto-cover-path" value="">
+            @error('cover_image') <p class="text-red-500 text-sm mt-1">{{ $message }}</p> @enderror
         </div>
 
         {{-- Metadata Section --}}
@@ -277,8 +292,8 @@
 
     // === Conditional visibility based on product type ===
     var WP_TYPES = ['wp_plugin', 'wp_theme'];
-    // 支持上传+注入+还原的包类型（非 WP 走 license-os 配置+完整性清单注入）
-    var PACKAGE_TYPES = WP_TYPES.concat(['web_app', 'desktop_app', 'source_code', 'laravel_package', 'script', 'api_service', 'saas']);
+    // 全部产品类型均支持上传+扫描+自动识别+注入（内容型走配置+完整性清单模式）
+    var PACKAGE_TYPES = WP_TYPES.concat(['android_app', 'ios_app', 'desktop_app', 'web_app', 'chrome_extension', 'shopify_app', 'figma_plugin', 'laravel_package', 'source_code', 'script', 'api_service', 'template', 'ebook', 'course', 'other']);
     var typeSelect = document.getElementById('product-type');
     var zipSection = document.getElementById('zip-upload-section');
     var wpMetaSection = document.getElementById('wp-metadata-section');
@@ -487,6 +502,12 @@
             if (installField) installField.value = '';
             var faqFieldEl = document.getElementById('faq');
             if (faqFieldEl) faqFieldEl.value = '';
+            var coverPreview = document.getElementById('cover-auto-preview');
+            if (coverPreview) { coverPreview.src = ''; coverPreview.classList.add('hidden'); }
+            var coverPath = document.getElementById('auto-cover-path');
+            if (coverPath) coverPath.value = '';
+            var badge = document.getElementById('type-detect-badge');
+            if (badge) badge.classList.add('hidden');
 
             zipParsed = false;
         }
@@ -580,6 +601,25 @@
                 if (data.success && data.metadata) {
                     zipParsed = true;
                     var m = data.metadata;
+                    // 自动识别产品类型并回填（不触发 change 清空逻辑）
+                    if (m.detected_type && typeSelect) {
+                        typeSelect.value = m.detected_type;
+                        toggleWpSections();
+                        if (typeof syncPlaceholders === 'function') syncPlaceholders(m.detected_type);
+                        var badge = document.getElementById('type-detect-badge');
+                        if (badge) {
+                            badge.textContent = '已自动识别：' + getTypeLabel() + '（' + (m.detection_reason || '') + '，可手动更改）';
+                            badge.classList.remove('hidden');
+                        }
+                    }
+                    var tplLink = document.getElementById('manifest-template-link');
+                    if (tplLink && m.manifest_template_url) tplLink.href = m.manifest_template_url;
+                    if (m.cover_url) {
+                        var coverPreview = document.getElementById('cover-auto-preview');
+                        var coverPath = document.getElementById('auto-cover-path');
+                        if (coverPreview) { coverPreview.src = m.cover_url; coverPreview.classList.remove('hidden'); }
+                        if (coverPath) coverPath.value = m.cover_path || '';
+                    }
                     if (m.name) document.getElementById('field-name').value = m.name;
                     if (m.version) document.getElementById('field-version').value = m.version;
                     if (m.description) document.getElementById('field-description').value = m.description;
@@ -606,7 +646,10 @@
                     }
                     if (m.slug) slugField.value = m.slug;
                     // readme_found 反馈：区分 "解析成功" 和 "未找到 readme.txt"
-                    if (m.readme_found === false) {
+                    if (m.metadata_fallback) {
+                        parseStatus.className = 'text-sm text-yellow-600 dark:text-yellow-400';
+                        parseStatus.textContent = '包内无元数据，已按类型模板填入默认值（可下载清单模板放入包根目录补充）';
+                    } else if (m.readme_found === false) {
                         parseStatus.className = 'text-sm text-yellow-600 dark:text-yellow-400';
                         parseStatus.textContent = 'PHP headers parsed, but readme.txt not found in ZIP';
                     } else {

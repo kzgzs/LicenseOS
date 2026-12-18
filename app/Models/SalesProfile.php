@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class SalesProfile extends Model
 {
     protected $fillable = [
-        'user_id', 'real_name', 'phone', 'company',
+        'user_id', 'real_name', 'phone', 'wechat', 'id_card', 'region', 'address', 'company',
         'industry_experience', 'sales_experience', 'client_resources',
         'compliance_commitment', 'status', 'level',
         'reviewed_by', 'reviewed_at', 'review_note',

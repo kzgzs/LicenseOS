@@ -7,7 +7,6 @@ use App\Http\Middleware\SetLocaleFromSettings;
 use App\Models\SiteSetting;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Navigation\MenuItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -34,10 +33,14 @@ class FilamentServiceProvider extends PanelProvider
             ->login(false)
             ->brandName(function () {
                 try {
-                    return __(SiteSetting::get('site_name', config('app.name', 'Platform'))) . ' ' . config('app.version', 'V7');
+                    $name = __(SiteSetting::get('site_name', config('app.name', 'Platform')));
                 } catch (\Throwable $e) {
-                    return config('app.name', 'Platform') . ' ' . config('app.version', 'V7');
+                    $name = config('app.name', 'Platform');
                 }
+                // 版本号以小号徽标渲染，脚本会将其移出品牌链接（不带链接）
+                return new \Illuminate\Support\HtmlString(
+                    e($name) . ' <span class="fi-brand-version">' . e(config('app.version', 'V7')) . '</span>'
+                );
             })
             ->colors([
                 'primary' => Color::Blue,
@@ -68,20 +71,6 @@ class FilamentServiceProvider extends PanelProvider
                 PanelsRenderHook::USER_MENU_BEFORE,
                 fn (): string => '<div data-ui-style-slot="compact"></div>',
             )
-            ->renderHook(
-                PanelsRenderHook::TOPBAR_END,
-                fn (): string => '<a href="' . url('/admin/logout') . '" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-white shadow-sm bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800 transition" onclick="event.preventDefault(); if(confirm(\'' . __('admin.logout_confirm') . '\')){window.location.href=this.href;}">'
-                    . '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>'
-                    . __('admin.logout')
-                    . '</a>',
-            )
-            ->userMenuItems([
-                MenuItem::make()
-                    ->label(__('admin.logout'))
-                    ->url(fn () => route('admin.logout'))
-                    ->icon('heroicon-o-arrow-right-on-rectangle')
-                    ->sort(100),
-            ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')

@@ -1,0 +1,32 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "GPL-2.0-or-later",
+    "cover": "",
+    "type": "wp_plugin",
+    "entry_file": "my-plugin.php",
+    "sdk": {
+        "source": "app/SDK/WordPress/licenseos-sdk.php",
+        "path": "includes/licenseos/licenseos-sdk.php",
+        "integration": "auto"
+    },
+    "requires": {
+        "wordpress": ">=6.0",
+        "php": ">=7.4"
+    },
+    "protection": [
+        "sdk",
+        "license_gate",
+        "integrity_guard",
+        "secondary_cross_check",
+        "auto_update"
+    ],
+    "notes": "主文件需含 Plugin Name 头部与 ABSPATH 安全检查；readme.txt 遵循 WordPress 官方格式；封面放 assets/banner-772x250.png"
+}

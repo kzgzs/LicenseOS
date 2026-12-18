@@ -1,0 +1,31 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "laravel_package",
+    "entry_file": "composer.json",
+    "sdk": {
+        "source": "app/SDK/Web App/licenseos-sdk.php",
+        "path": "includes/licenseos/licenseos-sdk.php",
+        "integration": "auto"
+    },
+    "requires": {
+        "php": ">=8.1",
+        "laravel": ">=10.0"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook",
+        "cross_guard"
+    ],
+    "notes": "composer.json 含 laravel/framework 依赖时自动识别为本类型"
+}

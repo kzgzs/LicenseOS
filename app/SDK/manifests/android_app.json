@@ -1,0 +1,30 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "android_app",
+    "entry_file": "app/src/main/AndroidManifest.xml",
+    "sdk": {
+        "source": "app/SDK/Android/LicenseOSHelper.java",
+        "path": "app/src/main/java/com/licenseos/sdk/LicenseOSHelper.java",
+        "integration": "manual"
+    },
+    "requires": {
+        "min_sdk": 21,
+        "target_sdk": 34
+    },
+    "protection": [
+        "config_manifest",
+        "integrity_manifest",
+        "sdk_helper"
+    ],
+    "notes": "SDK 助手类由平台放入深层目录，需在 Application 中手动调用 LicenseOSHelper.init 完成对接"
+}

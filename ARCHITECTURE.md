@@ -727,6 +727,32 @@ php artisan event:cache    # 事件缓存
 
 ### 19.3 测试
 
-- `phpunit.xml` + `tests/`（33 用例）：两级分账/快照不追溯/确认期/退款冲回、提现冻结与并发防护、接待原子锁定/报价审批/链接生命周期/快照不可变/观察期释放/体系隔离、前后台页面冒烟。
+- `phpunit.xml` + `tests/`（34 用例）：两级分账/快照不追溯/确认期/退款冲回、提现冻结与并发防护、接待原子锁定/报价审批/链接生命周期/快照不可变/观察期释放/体系隔离、前后台页面冒烟与界面增强。
 - 测试库：独立容器 `licenseos-test-db`（mariadb:11，127.0.0.1:3307，库 licenseos_test），运行 `php vendor/bin/phpunit`。
-- 生产部署：`php artisan migrate` 应用 `2026_12_17_000001/000002` 两个迁移；调度器已注册 4 个新命令。
+- 生产部署：运行 `deploy/migrate.php` 应用 `2026_12_17_000001/000002` 两个迁移（不碰账号密码）；调度器已注册 4 个新命令。
+
+### 19.4 待办（用户建议，下一迭代实现）
+
+- 高价值产品创建逻辑与普通产品保持一致：同样支持扫描识别、一键注入（插件/主题元数据等）；差异仅在于专业销售模式不公开标价（价格字段隐藏或可选），成交走「询价 → 报价 → 专属链接」链路。
+
+## 二十、全产品类型上传自动化（2026-12-18）
+
+统一顺序：上传 zip → 安全扫描（前端 AJAX + 服务端双重）→ 自动识别产品类型 → 元数据/封面自动填入 → 原样保存（绝不创建时注入）→ 详情页一键注入（可撤销）。
+
+- 类型识别：`ProductTypeDetectorService`，优先级 licenseos.json 声明 > WP 头部 > 技术栈特征（manifest.json/composer.json/go.mod/package.json/csproj/AndroidManifest/swift 等）> 内容特征（pdf/mp4/html）> 兜底 other；前端自动选中并允许手动更改。
+- 清单模板：`app/SDK/manifests/{type}.json` 覆盖全部 17 种类型，含 sdk 来源/深层路径/对接方式（auto/manual/none）与类型专属 requires；路由 `developer.products.manifest-template?type=` 下载，创建页提供入口。
+- 封面提取：`ProductAssetExtractorService`，WP 按 assets/banner-772x250 等官方约定，其它按 cover/banner/icon/screenshot 约定（最多两层目录），存 public covers/auto，表单 hidden auto_cover_path 提交，手动上传优先。
+- 元数据兜底：包内无元数据时按文件名 + 1.0.0 默认值填入并提示下载清单模板。
+- 深层 SDK 路径（平台补放时；开发者自带 SDK 保留原位置）：
+  - wp_plugin/wp_theme：`{主目录}/includes/licenseos/licenseos-sdk.php`
+  - php 栈（web_app/laravel_package/source_code 等）：`includes/licenseos/licenseos-sdk.php`
+  - js 栈（含 chrome_extension/shopify_app）：`lib/licenseos/licenseos-sdk.js`
+  - python：`lib/licenseos/licenseos_sdk.py`（importlib 按相对路径加载）
+  - go：`internal/licenseos/licenseos.go`（自动按 go.mod 模块名补 import）
+  - .NET：`src/LicenseOS/LicenseOSHelper.cs`（EquiLedger 专属钩子仅在包内含 EquiLedger 时插入）
+  - android：`app/src/main/java/com/licenseos/sdk/LicenseOSHelper.java`（manual 对接）
+  - ios：`Sources/LicenseOS/LicenseOSHelper.swift`（manual）
+  - figma：`src/licenseos/licenseos-sdk.ts`（manual）
+- 内容型（template/ebook/course/other 及移动端助手模式）：注入 `licenseos.json`（保留开发者原元数据合并配置）+ `licenseos-integrity.json` 逐文件哈希清单；verifyInjection 走 content 模式；uninject 还原原始清单并移除平台补放文件。
+- 修复：Python 配置块正则分隔符与注释前缀冲突（Unknown modifier）；扫描器 set_time_limit(5) 不恢复导致后续进程超时（try/finally 还原）。
+- 测试：`tests/Feature/ProductAutomationTest.php` 6 用例覆盖识别/自动填表/封面/原样保存/五栈深层注入与撤销/内容模式/模板下载。

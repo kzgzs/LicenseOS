@@ -1,0 +1,30 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "desktop_app",
+    "entry_file": "Program.cs",
+    "sdk": {
+        "source": "app/SDK/DotNet/LicenseOSHelper.cs",
+        "path": "src/LicenseOS/LicenseOSHelper.cs",
+        "integration": "auto"
+    },
+    "requires": {
+        "dotnet": ">=8.0"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "integrity_guard",
+        "guard_check"
+    ],
+    "notes": ".NET 包按 csproj/sln 识别；其它技术栈桌面包按包内 go.mod/package.json/requirements.txt 自动走对应栈"
+}

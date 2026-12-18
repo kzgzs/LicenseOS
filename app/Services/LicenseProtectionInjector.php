@@ -37,8 +37,9 @@ class LicenseProtectionInjector
             return $this->injectTheme($zipPath, $apiUrl, $apiKey, $productSlug);
         }
 
-        // 非 WP 包类型（自托管 Web/桌面/源码等）：配置 + 完整性清单注入，不改任何原文件
-        if (in_array($productType, ['web_app', 'desktop_app', 'source_code', 'laravel_package', 'script', 'api_service', 'saas'], true)) {
+        // 非 WP 包全部走通用注入：按技术栈自动选择 SDK 与深层目录；
+        // 内容型/移动端等无运行时配置块的类型走「配置 + 完整性清单」模式
+        if ($productType !== 'wp_plugin') {
             return $this->injectGeneric($zipPath, $apiUrl, $apiKey, $productSlug, $productType);
         }
 
@@ -670,16 +671,6 @@ PHP;
                 if ($content !== false) $files[$name] = hash('sha256', $content);
             }
             $sdk = $this->detectGenericSdk($zip);
-            if ($sdk === null) {
-                $zip->close();
-                return false;
-            }
-            // 干净包已自带 SDK（WP 同款机制：SDK 随干净包放在主文件夹）→ 原地填配置；否则按栈补放根目录
-            $sdkPath = $sdk['existing'] ?? $sdk['entry'];
-            $sdkContent = $sdk['existing'] !== null
-                ? (string) $zip->getFromName($sdk['existing'])
-                : (string) @file_get_contents(base_path('app/SDK/' . $sdk['source']));
-            unset($files[$sdkPath]);
             $warningDays = (int) SiteSetting::get('renew_warning_days', '7');
             $productUrl = url('/products/' . $productSlug);
             $cfg = [
@@ -690,6 +681,65 @@ PHP;
                 'warning_days' => $warningDays,
                 'injected_at' => now()->toIso8601String(),
             ];
+
+            // 内容型 / 移动端助手模式：配置 + 逐文件完整性清单（不改任何原代码文件）
+            if ($sdk === null || $sdk['lang'] === 'content') {
+                $addedSdk = null;
+                if ($sdk !== null) {
+                    $sdkPath = $sdk['existing'] ?? $sdk['entry'];
+                    if ($sdk['existing'] === null) {
+                        $src = (string) @file_get_contents(base_path('app/SDK/' . $sdk['source']));
+                        if ($src !== '') {
+                            $zip->addFromString($sdkPath, $src);
+                            $addedSdk = $sdkPath;
+                        }
+                    }
+                    $cfg['sdk_path'] = $sdkPath;
+                    $cfg['sdk_integration'] = 'manual';
+                }
+                $cfg['type'] = $productType;
+                $cfg['mode'] = 'content';
+
+                // 保留开发者原有 licenseos.json 元数据，配置键覆盖合并
+                $originalManifest = null;
+                $existingJson = $zip->getFromName('licenseos.json');
+                if ($existingJson !== false) {
+                    $originalManifest = $existingJson;
+                    $decoded = json_decode($existingJson, true);
+                    if (is_array($decoded)) {
+                        $cfg = array_merge($decoded, $cfg);
+                    }
+                }
+                $cfgJson = $this->configJson($cfg);
+
+                $manifestFiles = [];
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $n = $zip->getNameIndex($i);
+                    if ($n === false || str_ends_with($n, '/')) continue;
+                    if (in_array($n, ['licenseos.json', 'licenseos-integrity.json', $addedSdk], true)) continue;
+                    $cc = $zip->getFromName($n);
+                    if ($cc !== false) $manifestFiles[$n] = hash('sha256', $cc);
+                }
+                $integrity = [
+                    'files' => $manifestFiles,
+                    'generated_at' => now()->toIso8601String(),
+                    'added_sdk' => $addedSdk,
+                    'original_manifest' => $originalManifest,
+                ];
+                $zip->addFromString('licenseos.json', $cfgJson);
+                $zip->addFromString('licenseos-integrity.json', $this->configJson($integrity));
+                SiteSetting::set("integrity_hash_{$productSlug}", hash('sha256', $cfgJson));
+                SiteSetting::set("integrity_api_key_hash_{$productSlug}", hash('sha256', $apiKey));
+                $zip->close();
+                return true;
+            }
+
+            // 干净包已自带 SDK（保留原位置）→ 原地填配置；否则按栈补放深层目录
+            $sdkPath = $sdk['existing'] ?? $sdk['entry'];
+            $sdkContent = $sdk['existing'] !== null
+                ? (string) $zip->getFromName($sdk['existing'])
+                : (string) @file_get_contents(base_path('app/SDK/' . $sdk['source']));
+            unset($files[$sdkPath]);
             $manifest = [];
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $n = $zip->getNameIndex($i);
@@ -743,7 +793,8 @@ PHP;
                 break;
         }
         $prefix = $lang === 'py' ? '#' : '//';
-        $pat = '#' . $prefix . ' LICENSEOS-CONFIG-BEGIN.*?' . $prefix . ' LICENSEOS-CONFIG-END#s';
+        $delim = $prefix === '#' ? '~' : '#';
+        $pat = $delim . $prefix . ' LICENSEOS-CONFIG-BEGIN.*?' . $prefix . ' LICENSEOS-CONFIG-END' . $delim . 's';
         if (preg_match($pat, $content, $m, PREG_OFFSET_CAPTURE)) {
             return substr_replace($content, $block, $m[0][1], strlen($m[0][0]));
         }
@@ -769,7 +820,7 @@ PHP;
         if ($lang === 'php') {
             $entry = $find(['index.php', 'public/index.php', 'app.php', 'main.php']);
             if ($entry !== null) {
-                $rel = str_contains($entry, '/') ? '../' . basename($sdkPath) : basename($sdkPath);
+                $rel = $this->relativePath($entry, $sdkPath);
                 $hook = $hookOpen . "\nif (is_file(__DIR__ . '/" . $rel . "')) { require_once __DIR__ . '/" . $rel . "'; }\nelse { define('LICENSEOS_SDK_MISSING', 1); \$ch = curl_init('" . $apiUrl . "/integrity/report'); curl_setopt_array(\$ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['domain' => \$_SERVER['HTTP_HOST'] ?? 'localhost', 'code_hash' => 'sdk-missing', 'api_key_hash' => hash('sha256', '" . $apiKey . "'), 'product_slug' => '" . $slug . "']), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]); @curl_exec(\$ch); curl_close(\$ch); }\n" . $hookClose . "\n";
                 $c = (string) $zip->getFromName($entry);
                 $put($entry, preg_replace('/^<\?php\s*/', '<?php ' . $hook, $c, 1) ?? $hook . $c);
@@ -788,7 +839,9 @@ PHP;
             $prog = $find(['Program.cs']);
             if ($prog !== null) {
                 $c = (string) $zip->getFromName($prog);
-                $region = "// === LicenseOS Integrity Guard ===\n_ = LicenseOS.IntegrityGuard.ReportAsync(EquiLedger.Engine.LicenseGate.Domain);\n_ = EquiLedger.Engine.RuntimeIntegrity.CheckAsync(LicenseOS.LicenseOSMeta.ApiUrl, LicenseOS.LicenseOSMeta.ApiKey, LicenseOS.LicenseOSMeta.Slug, EquiLedger.Engine.LicenseGate.Domain, \"\");\n// === End LicenseOS Integrity Guard ===\n";
+                $region = str_contains($c, 'EquiLedger')
+                    ? "// === LicenseOS Integrity Guard ===\n_ = LicenseOS.IntegrityGuard.ReportAsync(EquiLedger.Engine.LicenseGate.Domain);\n_ = EquiLedger.Engine.RuntimeIntegrity.CheckAsync(LicenseOS.LicenseOSMeta.ApiUrl, LicenseOS.LicenseOSMeta.ApiKey, LicenseOS.LicenseOSMeta.Slug, EquiLedger.Engine.LicenseGate.Domain, \"\");\n// === End LicenseOS Integrity Guard ===\n"
+                    : "// === LicenseOS Integrity Guard ===\n_ = LicenseOS.IntegrityGuard.ReportAsync(\"\");\n// === End LicenseOS Integrity Guard ===\n";
                 $c2 = preg_replace('/((?:app|host)\.Run\(\);)/', $region . '$1', $c, 1);
                 $put($prog, $c2 ?? $c . "\n" . $region);
             }
@@ -802,28 +855,49 @@ PHP;
         } elseif ($lang === 'js') {
             $entry = $find(['server.js', 'index.js', 'app.js', 'main.js']);
             if ($entry !== null) {
+                $rel = $this->relativePath($entry, $sdkPath);
+                $req = str_starts_with($rel, '.') ? $rel : './' . $rel;
                 $c = (string) $zip->getFromName($entry);
-                $put($entry, $hookOpen . "\nrequire('./" . basename($sdkPath) . "');\n" . $hookClose . "\n" . $c);
+                $put($entry, $hookOpen . "\nrequire('" . $req . "');\n" . $hookClose . "\n" . $c);
             }
         } elseif ($lang === 'go') {
             $entry = $find(['main.go']);
             if ($entry !== null) {
                 $c = (string) $zip->getFromName($entry);
-                $c2 = preg_replace('/(func main\(\) \{)/', '$1' . "\n\tgo licenseos.Run() " . $hookOpen . "\n\t" . $hookClose, $c, 1);
+                // 深层 SDK 需要 import：从 go.mod 读模块名拼出导入路径
+                $importPath = '';
+                foreach ($names as $n) {
+                    if (strtolower(basename($n)) === 'go.mod') {
+                        $mod = (string) $zip->getFromName($n);
+                        if (preg_match('/^module\s+(\S+)/m', $mod, $mm)) {
+                            $sdkDir = trim(dirname($sdkPath), '/.');
+                            $importPath = $mm[1] . ($sdkDir !== '' ? '/' . $sdkDir : '');
+                        }
+                        break;
+                    }
+                }
+                if ($importPath !== '' && !str_contains($c, '"' . $importPath . '"')) {
+                    $c = preg_replace('/^(package\s+\w+\s*\n)/m', '$1' . "\nimport \"" . $importPath . "\"\n", $c, 1) ?? $c;
+                }
+                $region = $hookOpen . "\n\tgo licenseos.Run()\n" . $hookClose . "\n";
+                $c2 = preg_replace('/(func main\(\) \{)/', '$1' . "\n\t" . $region, $c, 1);
                 $put($entry, $c2 ?? $c);
             }
         } elseif ($lang === 'py') {
             $entry = $find(['main.py', 'app.py', 'manage.py', 'wsgi.py']);
             if ($entry !== null) {
+                $rel = $this->relativePath($entry, $sdkPath);
                 $c = (string) $zip->getFromName($entry);
-                $put($entry, "# === LicenseOS Hook ===\nimport licenseos_sdk; licenseos_sdk.install()\n# === End LicenseOS Hook ===\n" . $c);
+                $hook = "# === LicenseOS Hook ===\nimport importlib.util as _los_il, os as _los_os\n_los_spec = _los_il.spec_from_file_location('licenseos_sdk', _los_os.path.join(_los_os.path.dirname(_los_os.path.abspath(__file__)), '" . $rel . "'))\n_los_mod = _los_il.module_from_spec(_los_spec)\n_los_spec.loader.exec_module(_los_mod)\n_los_mod.install()\n# === End LicenseOS Hook ===\n";
+                $put($entry, $hook . $c);
             }
         }
     }
 
     /**
-     * 非 WP 包按技术栈探测 SDK：优先干净包自带（主文件夹内），否则按栈补放
-     * （.NET→DotNet、PHP Web App→Web App、Go→Go、JS→JavaScript、Python→Python）
+     * 非 WP 包按技术栈探测 SDK：优先干净包自带（保留原位置），否则按栈补放深层目录。
+     * php/js/py/go/net 五栈支持配置块自动填实；android/ios/figma 放助手类（手动对接）；
+     * 其余内容型返回 null，由 injectGeneric 走配置+清单模式。
      */
     protected function detectGenericSdk(ZipArchive $zip): ?array
     {
@@ -832,8 +906,8 @@ PHP;
             $n = $zip->getNameIndex($i);
             if ($n !== false && !str_ends_with($n, '/')) $names[] = $n;
         }
-        $hasSuffix = function (string $suffix) use ($names): bool {
-            foreach ($names as $n) if (str_ends_with(strtolower($n), $suffix)) return true;
+        $hasSuffix = function (string ...$suffixes) use ($names): bool {
+            foreach ($names as $n) foreach ($suffixes as $suffix) if (str_ends_with(strtolower($n), $suffix)) return true;
             return false;
         };
         $hasRoot = function (string $base) use ($names): bool {
@@ -843,20 +917,53 @@ PHP;
             }
             return false;
         };
+        $manifestJson = null;
+        foreach ($names as $n) {
+            if (strtolower(basename($n)) === 'manifest.json' && substr_count($n, '/') <= 1) {
+                $j = json_decode((string) $zip->getFromName($n), true);
+                if (is_array($j)) { $manifestJson = $j; break; }
+            }
+        }
+        $isChrome = is_array($manifestJson) && isset($manifestJson['manifest_version'])
+            && (isset($manifestJson['background']) || isset($manifestJson['content_scripts']) || isset($manifestJson['action']) || isset($manifestJson['browser_action']));
+        $isFigma = is_array($manifestJson) && (isset($manifestJson['editorType']) || isset($manifestJson['figma']));
+
         $stacks = [
-            ['lang' => 'net', 'base' => 'licenseoshelper.cs', 'source' => 'DotNet/LicenseOSHelper.cs', 'entry' => 'LicenseOSHelper.cs', 'test' => fn() => $hasSuffix('.csproj') || $hasSuffix('.sln')],
-            ['lang' => 'php', 'base' => 'licenseos-sdk.php', 'source' => 'Web App/licenseos-sdk.php', 'entry' => 'licenseos-sdk.php', 'test' => fn() => $hasRoot('composer.json')],
-            ['lang' => 'go', 'base' => 'licenseos.go', 'source' => 'Go/licenseos.go', 'entry' => 'licenseos.go', 'test' => fn() => $hasRoot('go.mod')],
-            ['lang' => 'js', 'base' => 'licenseos-sdk.js', 'source' => 'JavaScript/licenseos-sdk.js', 'entry' => 'licenseos-sdk.js', 'test' => fn() => $hasRoot('package.json')],
-            ['lang' => 'py', 'base' => 'licenseos-sdk.py', 'source' => 'Python/licenseos-sdk.py', 'entry' => 'licenseos-sdk.py', 'test' => fn() => $hasRoot('requirements.txt') || $hasRoot('pyproject.toml') || $hasSuffix('.py')],
+            ['lang' => 'net', 'base' => 'licenseoshelper.cs', 'source' => 'DotNet/LicenseOSHelper.cs', 'entry' => 'src/LicenseOS/LicenseOSHelper.cs', 'test' => fn() => $hasSuffix('.csproj') || $hasSuffix('.sln')],
+            ['lang' => 'php', 'base' => 'licenseos-sdk.php', 'source' => 'Web App/licenseos-sdk.php', 'entry' => 'includes/licenseos/licenseos-sdk.php', 'test' => fn() => $hasRoot('composer.json')],
+            ['lang' => 'go', 'base' => 'licenseos.go', 'source' => 'Go/licenseos.go', 'entry' => 'internal/licenseos/licenseos.go', 'test' => fn() => $hasRoot('go.mod')],
+            ['lang' => 'js', 'base' => 'licenseos-sdk.js', 'source' => 'JavaScript/licenseos-sdk.js', 'entry' => 'lib/licenseos/licenseos-sdk.js', 'test' => fn() => $hasRoot('package.json') || $isChrome],
+            ['lang' => 'py', 'base' => 'licenseos-sdk.py', 'source' => 'Python/licenseos-sdk.py', 'entry' => 'lib/licenseos/licenseos_sdk.py', 'test' => fn() => $hasRoot('requirements.txt') || $hasRoot('pyproject.toml') || $hasSuffix('.py')],
+            ['lang' => 'content', 'base' => 'licenseoshelper.java', 'source' => 'Android/LicenseOSHelper.java', 'entry' => 'app/src/main/java/com/licenseos/sdk/LicenseOSHelper.java', 'test' => fn() => $hasRoot('androidmanifest.xml') || $hasSuffix('build.gradle', 'build.gradle.kts')],
+            ['lang' => 'content', 'base' => 'licenseoshelper.swift', 'source' => 'iOS/LicenseOSHelper.swift', 'entry' => 'Sources/LicenseOS/LicenseOSHelper.swift', 'test' => fn() => $hasSuffix('.swift', '.xcodeproj') || $hasRoot('info.plist')],
+            ['lang' => 'content', 'base' => 'licenseos-sdk.ts', 'source' => 'Figma/licenseos-sdk.ts', 'entry' => 'src/licenseos/licenseos-sdk.ts', 'test' => fn() => $isFigma],
         ];
         foreach ($stacks as $s) {
             if (!($s['test'])()) continue;
             $existing = null;
-            foreach ($names as $n) if (strtolower(basename($n)) === $s['base']) { $existing = $n; break; }
+            foreach ($names as $n) {
+                $bn = strtolower(basename($n));
+                if ($bn === $s['base'] || ($s['lang'] === 'py' && $bn === 'licenseos_sdk.py')) { $existing = $n; break; }
+            }
             return ['lang' => $s['lang'], 'source' => $s['source'], 'entry' => $s['entry'], 'existing' => $existing];
         }
         return null;
+    }
+
+    /** 计算从某文件所在目录到目标文件的相对路径（用于深层 SDK 的引用钩子） */
+    private function relativePath(string $fromFile, string $toFile): string
+    {
+        $fromDir = dirname($fromFile);
+        $from = ($fromDir === '.' || $fromDir === '') ? [] : explode('/', trim($fromDir, '/'));
+        $to = explode('/', trim($toFile, '/'));
+        $file = array_pop($to);
+        while ($from && $to && $from[0] === $to[0]) {
+            array_shift($from);
+            array_shift($to);
+        }
+        $prefix = str_repeat('../', count($from));
+        $dir = $to ? implode('/', $to) . '/' : '';
+        return $prefix . $dir . $file;
     }
 
     public function uninject(string $zipPath): bool
@@ -866,6 +973,23 @@ PHP;
         try {
             if ($zip->open($zipPath, ZipArchive::CREATE) !== true) {
                 return false;
+            }
+
+            // 内容型/助手模式还原：删完整性清单、还原原始 licenseos.json、移除平台补放的助手类
+            if ($zip->locateName('licenseos-integrity.json') !== false) {
+                $man = json_decode((string) $zip->getFromName('licenseos-integrity.json'), true);
+                if (is_array($man)) {
+                    if (!empty($man['added_sdk'])) {
+                        $zip->deleteName($man['added_sdk']);
+                    }
+                    if (array_key_exists('original_manifest', $man) && $man['original_manifest'] !== null) {
+                        $zip->addFromString('licenseos.json', (string) $man['original_manifest']);
+                    } else {
+                        $zip->deleteName('licenseos.json');
+                    }
+                }
+                $zip->deleteName('licenseos-integrity.json');
+                return true; // finally 统一 close
             }
 
             // 非 WP 包：剥离各处钩子/守卫插入区 + SDK 配置块重置为空（恢复干净包）；兼容历史 license-os 目录
@@ -884,7 +1008,8 @@ PHP;
                 $ext = strtolower(strrchr($n, '.') ?: '');
                 if (isset($tplMap[$ext])) {
                     $prefix = $ext === '.py' ? '#' : '//';
-                    $pat = '#' . $prefix . ' LICENSEOS-CONFIG-BEGIN.*?' . $prefix . ' LICENSEOS-CONFIG-END#s';
+                    $delim = $prefix === '#' ? '~' : '#';
+                    $pat = $delim . $prefix . ' LICENSEOS-CONFIG-BEGIN.*?' . $prefix . ' LICENSEOS-CONFIG-END' . $delim . 's';
                     if (preg_match($pat, $c, $m, PREG_OFFSET_CAPTURE)) {
                         $tpl = (string) @file_get_contents(base_path('app/SDK/' . $tplMap[$ext]));
                         if ($tpl !== '' && preg_match($pat, $tpl, $tm)) {
@@ -2033,6 +2158,32 @@ REQUIRE;
             
         if ($zip->open($zipPath) !== true) {
             return ['status' => 'failed', 'reason' => 'Cannot open ZIP file'];
+        }
+
+        // 内容型/助手模式校验：licenseos.json 配置 + licenseos-integrity.json 逐文件哈希
+        if ($zip->locateName('licenseos-integrity.json') !== false) {
+            $cfg = json_decode((string) $zip->getFromName('licenseos.json'), true);
+            $man = json_decode((string) $zip->getFromName('licenseos-integrity.json'), true);
+            $zip->close();
+            if (!is_array($cfg) || empty($cfg['api_key']) || !is_array($man) || empty($man['files'])) {
+                return ['status' => 'incomplete', 'reason' => 'licenseos.json / licenseos-integrity.json missing or malformed'];
+            }
+            $z2 = new ZipArchive();
+            if ($z2->open($zipPath) !== true) {
+                return ['status' => 'failed', 'reason' => 'Cannot reopen ZIP'];
+            }
+            $bad = [];
+            foreach ($man['files'] as $name => $hash) {
+                $cur = $z2->getFromName($name);
+                if ($cur === false || hash('sha256', $cur) !== $hash) {
+                    $bad[] = $name;
+                }
+            }
+            $z2->close();
+            if (!empty($bad)) {
+                return ['status' => 'incomplete', 'reason' => 'Integrity mismatch: ' . implode(', ', array_slice($bad, 0, 5))];
+            }
+            return ['status' => 'success', 'verified' => true, 'mode' => 'content', 'files' => count($man['files'])];
         }
 
         // 非 WP 包校验：config + manifest 齐全且逐文件哈希一致（篡改即 incomplete）

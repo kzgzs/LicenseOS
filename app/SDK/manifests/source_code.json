@@ -1,0 +1,28 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "source_code",
+    "entry_file": "",
+    "sdk": {
+        "source": "app/SDK/Web App/licenseos-sdk.php",
+        "path": "includes/licenseos/licenseos-sdk.php",
+        "integration": "auto"
+    },
+    "requires": [],
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook",
+        "cross_guard"
+    ],
+    "notes": "通用源码包；按包内技术栈特征自动选择对应语言 SDK 与深层目录"
+}

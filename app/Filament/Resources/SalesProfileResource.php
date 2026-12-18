@@ -32,6 +32,8 @@ class SalesProfileResource extends Resource
                 Tables\Columns\TextColumn::make('real_name')->label(__('姓名'))->searchable(),
                 Tables\Columns\TextColumn::make('user.email')->label(__('账号'))->searchable(),
                 Tables\Columns\TextColumn::make('phone')->label(__('联系电话')),
+                Tables\Columns\TextColumn::make('wechat')->label(__('微信号'))->placeholder('-')->toggleable(),
+                Tables\Columns\TextColumn::make('region')->label(__('所在地区'))->placeholder('-')->toggleable(),
                 Tables\Columns\TextColumn::make('company')->label(__('公司'))->placeholder('-'),
                 Tables\Columns\TextColumn::make('status')->label(__('admin.common.status'))->badge()
                     ->color(fn (string $state): string => match ($state) {

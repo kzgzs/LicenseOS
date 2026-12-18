@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "shopify_app",
+    "entry_file": "shopify.app.toml",
+    "sdk": {
+        "source": "app/SDK/JavaScript/licenseos-sdk.js",
+        "path": "lib/licenseos/licenseos-sdk.js",
+        "integration": "auto"
+    },
+    "requires": {
+        "shopify_api": ">=2024-01"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook"
+    ],
+    "notes": "按 shopify.app.toml 识别；Node 栈自动注入 JavaScript SDK，PHP 栈自动注入 Web App SDK"
+}

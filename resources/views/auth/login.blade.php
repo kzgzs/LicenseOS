@@ -22,7 +22,7 @@
                     <input type="text" name="captcha" class="flex-1 min-w-0 border rounded-lg px-3 py-2" required
                            placeholder="{{ __('auth.captcha_placeholder') }}" autocomplete="off" maxlength="5">
                     <img src="{{ route('captcha.generate') }}" alt="Captcha" id="captcha-img"
-                         class="h-12 flex-shrink-0 rounded cursor-pointer border" title="Click to refresh"
+                         class="h-10 flex-shrink-0 rounded cursor-pointer border" title="Click to refresh"
                          onclick="this.src='{{ route('captcha.generate') }}?t='+Date.now()">
                 </div>
                 @error('captcha') <p class="text-red-600 dark:text-red-400 text-sm mt-1 font-medium">{{ $message }}</p> @enderror

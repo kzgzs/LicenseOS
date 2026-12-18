@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "script",
+    "entry_file": "main.py",
+    "sdk": {
+        "source": "app/SDK/Python/licenseos-sdk.py",
+        "path": "lib/licenseos/licenseos_sdk.py",
+        "integration": "auto"
+    },
+    "requires": {
+        "python": ">=3.9"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook"
+    ],
+    "notes": "Python 脚本按 requirements.txt/pyproject.toml/.py 识别；入口 main.py/app.py/manage.py/wsgi.py 自动挂钩子"
+}

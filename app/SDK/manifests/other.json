@@ -1,0 +1,26 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "other",
+    "entry_file": "",
+    "sdk": {
+        "source": null,
+        "path": null,
+        "integration": "none"
+    },
+    "requires": [],
+    "protection": [
+        "config_manifest",
+        "integrity_manifest"
+    ],
+    "notes": "未归类包；注入配置与完整性清单；如含可识别技术栈可手动改类型获得运行时 SDK 保护"
+}

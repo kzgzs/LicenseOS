@@ -123,7 +123,7 @@ class PageSmokeTest extends TestCase
         $login = $this->get('/login');
         $login->assertSuccessful();
         $login->assertSee('UiStyles', false);
-        $login->assertSee('h-12 flex-shrink-0 rounded cursor-pointer border', false);
+        $login->assertSee('h-10 flex-shrink-0 rounded cursor-pointer border', false);
 
         // 后台：侧栏收窄 + 风格按钮 + 品牌版本号
         $admin = $this->makeUser(['role' => 'super_admin']);
@@ -133,6 +133,40 @@ class PageSmokeTest extends TestCase
         $panel->assertSee('--sidebar-width: 13rem', false);
         $panel->assertSee('data-ui-style-slot', false);
         $panel->assertSee(config('app.version'), false);
+    }
+
+    public function test_sales_apply_requires_captcha_and_contact_fields(): void
+    {
+        $user = $this->makeUser();
+        $this->actingAs($user);
+
+        // 缺验证码 → 拒绝
+        $this->post(route('sales.apply.store'), [])->assertSessionHasErrors(['captcha']);
+
+        // 验证码正确但缺新增必填字段 → 拒绝
+        session(['captcha_code' => 'abc12']);
+        $this->post(route('sales.apply.store'), [
+            'captcha' => 'ABC12',
+            'real_name' => '张三', 'phone' => '13800000000',
+            'industry_experience' => '五年企业软件销售', 'sales_experience' => '擅长大客户成交',
+            'compliance_commitment' => '1',
+        ])->assertSessionHasErrors(['wechat', 'id_card', 'region', 'address']);
+
+        // 完整资料 → 创建待审核资格
+        session(['captcha_code' => 'abc12']);
+        $this->post(route('sales.apply.store'), [
+            'captcha' => 'ABC12',
+            'real_name' => '张三', 'phone' => '13800000000',
+            'wechat' => 'wx_zhangsan', 'id_card' => '110101199003077758',
+            'region' => '河南省南阳市', 'address' => '卧龙区某某路1号',
+            'industry_experience' => '五年企业软件销售', 'sales_experience' => '擅长大客户成交',
+            'compliance_commitment' => '1',
+        ])->assertRedirect(route('sales.apply'));
+
+        $profile = SalesProfile::where('user_id', $user->id)->firstOrFail();
+        $this->assertSame('pending', $profile->status);
+        $this->assertSame('wx_zhangsan', $profile->wechat);
+        $this->assertSame('河南省南阳市', $profile->region);
     }
 
     public function test_admin_resources_render(): void

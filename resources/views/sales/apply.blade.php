@@ -33,6 +33,34 @@
                        class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">
             </div>
         </div>
+        <div class="grid md:grid-cols-2 gap-4">
+            <div>
+                <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.wechat') }} *</label>
+                <input type="text" name="wechat" required maxlength="100" value="{{ old('wechat') }}"
+                       class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">
+                @error('wechat') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+            </div>
+            <div>
+                <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.id_card') }} *</label>
+                <input type="text" name="id_card" required maxlength="18" value="{{ old('id_card') }}"
+                       class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">
+                @error('id_card') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4">
+            <div>
+                <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.region') }} *</label>
+                <input type="text" name="region" required maxlength="100" value="{{ old('region') }}" placeholder="{{ __('sales.region_placeholder') }}"
+                       class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">
+                @error('region') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+            </div>
+            <div>
+                <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.address') }} *</label>
+                <input type="text" name="address" required maxlength="255" value="{{ old('address') }}" placeholder="{{ __('sales.address_placeholder') }}"
+                       class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">
+                @error('address') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+            </div>
+        </div>
         <div>
             <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.company') }}</label>
             <input type="text" name="company" maxlength="191" value="{{ old('company') }}"
@@ -53,11 +81,25 @@
             <textarea name="client_resources" rows="2" maxlength="2000"
                       class="w-full border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm mt-1">{{ old('client_resources') }}</textarea>
         </div>
+        <div>
+            <label class="text-sm text-gray-600 dark:text-gray-400">{{ __('sales.captcha') }} *</label>
+            <div class="flex items-center gap-3 mt-1">
+                <input type="text" name="captcha" required maxlength="5" autocomplete="off" value="{{ old('captcha') }}"
+                       placeholder="{{ __('sales.captcha_placeholder') }}"
+                       class="flex-1 min-w-0 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-lg px-4 py-2 text-sm">
+                <img src="{{ route('captcha.generate') }}" alt="Captcha" id="apply-captcha-img"
+                     class="h-10 flex-shrink-0 rounded cursor-pointer border" title="点击刷新"
+                     onclick="this.src='{{ route('captcha.generate') }}?t='+Date.now()">
+            </div>
+            @error('captcha') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+        </div>
         <label class="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
             <input type="checkbox" name="compliance_commitment" value="1" required class="mt-1">
             <span>{{ __('sales.compliance_text') }}</span>
         </label>
-        <button type="submit" class="px-6 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700">{{ __('sales.apply_submit') }}</button>
+        <div class="flex justify-center pt-2">
+            <button type="submit" class="px-8 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700">{{ __('sales.apply_submit') }}</button>
+        </div>
     </form>
     @endif
 </div>

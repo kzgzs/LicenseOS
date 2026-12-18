@@ -1,0 +1,30 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "web_app",
+    "entry_file": "index.php",
+    "sdk": {
+        "source": "app/SDK/Web App/licenseos-sdk.php",
+        "path": "includes/licenseos/licenseos-sdk.php",
+        "integration": "auto"
+    },
+    "requires": {
+        "php": ">=8.0"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook",
+        "cross_guard"
+    ],
+    "notes": "PHP Web 应用；Node 应用（package.json）自动改用 JavaScript SDK，路径 lib/licenseos/licenseos-sdk.js"
+}

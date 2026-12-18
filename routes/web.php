@@ -296,6 +296,7 @@ Route::prefix('developer')->middleware(['auth', 'credential.guard', 'role:develo
     Route::post('/products', [ProductController::class, 'store'])->name('developer.products.store');
     Route::post('/products/scan-zip', [ProductController::class, 'scanZip'])->name('developer.products.scan-zip');
     Route::post('/products/parse-zip', [ProductController::class, 'parseZip'])->name('developer.products.parse-zip');
+    Route::get('/products/manifest-template', [ProductController::class, 'manifestTemplate'])->name('developer.products.manifest-template');
     Route::post('/products/{product}/parse-readme', [ProductController::class, 'parseReadme'])->name('developer.products.parse-readme');
     Route::post('/products/{product}/upload-screenshot', [ProductController::class, 'uploadScreenshot'])->name('developer.products.upload-screenshot');
     Route::get('/products/{product}', [ProductController::class, 'show'])->name('developer.products.show');

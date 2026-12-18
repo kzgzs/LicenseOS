@@ -89,14 +89,35 @@ class SalesWorkbenchController extends Controller
             return back()->with('error', __('sales.apply_exists'));
         }
 
+        $sessionCode = (string) session('captcha_code', '');
+        if ($sessionCode === '' || strtolower((string) $request->input('captcha', '')) !== $sessionCode) {
+            return back()->withErrors(['captcha' => '图形验证码不正确，请重新输入。'])->withInput();
+        }
+        session()->forget('captcha_code');
+
         $data = $request->validate([
             'real_name' => 'required|string|max:100',
             'phone' => 'required|string|max:50',
+            'wechat' => 'required|string|max:100',
+            'id_card' => ['required', 'string', 'regex:/^\d{17}[\dXx]$/'],
+            'region' => 'required|string|max:100',
+            'address' => 'required|string|max:255',
             'company' => 'nullable|string|max:191',
             'industry_experience' => 'required|string|max:2000',
             'sales_experience' => 'required|string|max:2000',
             'client_resources' => 'nullable|string|max:2000',
             'compliance_commitment' => 'accepted',
+        ], [
+            'real_name.required' => '请填写真实姓名。',
+            'phone.required' => '请填写联系电话。',
+            'wechat.required' => '请填写微信号。',
+            'id_card.required' => '请填写身份证号。',
+            'id_card.regex' => '身份证号格式不正确（应为18位）。',
+            'region.required' => '请填写所在地区。',
+            'address.required' => '请填写详细地址。',
+            'industry_experience.required' => '请填写行业经验。',
+            'sales_experience.required' => '请填写销售经验。',
+            'compliance_commitment.accepted' => '请勾选合规承诺。',
         ]);
 
         SalesProfile::updateOrCreate(

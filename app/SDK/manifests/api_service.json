@@ -1,0 +1,29 @@
+{
+    "manifest_version": 1,
+    "name": "",
+    "slug": "",
+    "version": "1.0.0",
+    "description": "",
+    "short_description": "",
+    "author": "",
+    "author_profile": "",
+    "homepage": "",
+    "license": "",
+    "cover": "",
+    "type": "api_service",
+    "entry_file": "main.go",
+    "sdk": {
+        "source": "app/SDK/Go/licenseos.go",
+        "path": "internal/licenseos/licenseos.go",
+        "integration": "auto"
+    },
+    "requires": {
+        "go": ">=1.21"
+    },
+    "protection": [
+        "sdk",
+        "config_block",
+        "entry_hook"
+    ],
+    "notes": "Go 服务按 go.mod 识别；main.go 自动导入 internal/licenseos 并启动守卫协程"
+}

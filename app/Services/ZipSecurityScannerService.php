@@ -71,8 +71,18 @@ class ZipSecurityScannerService
      */
     public function scan(UploadedFile $file, string $type = 'wp_plugin'): array
     {
+        // 扫描限时 5 秒，结束后恢复原有时间限制，避免影响后续请求/测试进程
+        $prevLimit = (int) ini_get('max_execution_time');
         set_time_limit(self::TIMEOUT_SECONDS);
+        try {
+            return $this->doScan($file, $type);
+        } finally {
+            set_time_limit($prevLimit);
+        }
+    }
 
+    private function doScan(UploadedFile $file, string $type = 'wp_plugin'): array
+    {
         $result = [
             'safe' => true,
             'issues' => [],
